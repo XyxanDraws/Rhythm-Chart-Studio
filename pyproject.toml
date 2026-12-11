@@ -1,0 +1,7 @@
+[tool.ruff]
+line-length = 110
+extend-exclude = ["rcs/origins_default.py"]
+
+[tool.ruff.lint]
+select = ["E9", "F", "B"]
+ignore = ["B905"]

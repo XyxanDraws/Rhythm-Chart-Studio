@@ -1,0 +1,62 @@
+name: Build
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install
+        run: |
+          python -m pip install --only-binary=:all: -r requirements.txt pyinstaller pefile
+
+      - name: Check bundle
+        shell: pwsh
+        run: |
+          if (-not (Test-Path bundle/code)) {
+            if ("${{ github.ref_type }}" -eq "tag") { throw "bundle/ is missing, a release would need the game files" }
+            Write-Warning "No bundle/ in the repo: this exe will ask for exported game folders"
+          }
+
+      - name: Build exe
+        shell: pwsh
+        run: |
+          $extra = @()
+          if (Test-Path bundle/code) { $extra += @("--add-data", "bundle;bundle") }
+          $icon = if (Test-Path bundle/icon.ico) { "bundle/icon.ico" } else { "icon.ico" }
+          python -m PyInstaller --noconfirm --onefile --windowed --name RhythmChartStudio `
+            --icon $icon @extra main.py
+          python tools/check_icon.py dist/RhythmChartStudio.exe $icon
+
+      - name: Zip
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force release | Out-Null
+          Copy-Item dist/RhythmChartStudio.exe, README.md, LICENSE release/
+          Compress-Archive -Path release/* -DestinationPath RhythmChartStudio.zip -Force
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: RhythmChartStudio
+          path: RhythmChartStudio.zip
+
+      - name: Release
+        if: github.ref_type == 'tag'
+        uses: softprops/action-gh-release@v2
+        with:
+          files: RhythmChartStudio.zip
+          generate_release_notes: true

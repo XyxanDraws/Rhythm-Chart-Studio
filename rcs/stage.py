@@ -1,0 +1,793 @@
+"""Drawing the stage: performers, lanes, notes, hit effects, score bar and lyric line."""
+
+import json
+import math
+import os
+import random
+import re
+import time
+
+import pygame
+
+from . import config, events as evmod
+from .constants import (
+    BOTTOM_Y,
+    C,
+    DUP,
+    GAME_H,
+    GAME_W,
+    HEADER,
+    ICON_SHADOW,
+    ICON_SPRITE,
+    LANE_X,
+    LYRIC_Y,
+    MENU_COLOR,
+    NOTE_COLORS,
+    PERF_POS,
+    READY,
+    WHO,
+)
+from .util import fmt_num, is_game_event, merge
+
+
+class StageMixin:
+    def load_datawin_origins(self):
+        """Sprite origins from data.win (so modded sprites line up too)."""
+        p = self.cfg.get("data_win")
+        if p and os.path.exists(p):
+            try:
+                from .datawin import read_sprite_origins, read_sprite_ids
+
+                self.sprites.add_origins(read_sprite_origins(p))
+                evmod.SPRITE_ID_GUESS.update(read_sprite_ids(p))  # numeric sprite ids in events
+            except Exception as e:
+                self.say(f"Couldn't read sprite origins from data.win: {e}")
+
+    def load_sprite_ids(self):
+        """Optional sprite_ids.json next to the program: {"1814": "spr_ralsei_...", ...} for events
+        that use sprite numbers (Enhanced Rhythm Songs does)."""
+        p = os.path.join(config.app_dir(), "sprite_ids.json")
+        if os.path.exists(p):
+            try:
+                with open(p, "r", encoding="utf-8") as f:
+                    evmod.SPRITE_ID_GUESS.update({int(k): v for k, v in json.load(f).items()})
+            except (OSError, ValueError):
+                pass
+
+    @property
+    def events(self):
+        """Editable events (Kris, Susie, Ralsei). Anything else is kept in game_events for export."""
+        ev = self.info.setdefault("events", [])
+        if any(is_game_event(e) for e in ev):
+            self.info.setdefault("game_events", []).extend(e for e in ev if is_game_event(e))
+            ev[:] = [e for e in ev if not is_game_event(e)]
+        return ev
+
+    def all_events(self):
+        """Every event for export: the editable ones plus the hidden game-only ones."""
+        return sorted(list(self.events) + list(self.info.get("game_events", [])), key=lambda e: e["t"])
+
+    def event_state(self, who):
+        """Latest previewable event values for a performer at the current time."""
+        st = {}
+        tp = self.trackpos
+        for e in self.events:
+            if e["t"] > tp + 1e-6:
+                break
+            if e["who"] != who or e.get("off"):
+                continue
+            p = e["prop"]
+            if p in ("sprite_index", "idle", "mid"):
+                spr = evmod.resolve_sprite(e["value"])
+                if spr:
+                    st[p] = (spr, e["t"])
+            elif p == "shakeamt":
+                st["shake"] = (evmod.as_number(e["value"]), e["t"])
+            elif p in ("animspeed", "image_speed"):
+                st["animspeed"] = evmod.as_number(e["value"], 1.0)
+        return st
+
+    def performer_pose(self, inst):
+        """(sprite, frame) for a performer at the current time, from the chart and events."""
+        tp = self.trackpos
+        beat = 60.0 / self.tempo.bpm_at(tp)
+        notes = self.charts[inst].notes
+        last, hold, last_event_t = [], None, -1e9
+        for n in notes:
+            if n[0] > tp + 1e-6:
+                break
+            if n[2] > tp:
+                hold = n
+            if last and abs(n[0] - last[0][0]) < DUP:
+                last.append(n)
+            else:
+                last = [n]
+            last_event_t = max(last_event_t, n[0], n[2] if 0 < n[2] <= tp else -1e9)
+        since = tp - last[0][0] if last else 1e9
+        ev = self.event_state(WHO[inst].lower())
+        speed = ev.get("animspeed", 1.0)
+        pose = ev.get("sprite_index")
+
+        step = beat / 4  # one animation frame per 16th
+
+        def gap_after(t):
+            for m in notes:
+                if m[0] > t + DUP:
+                    return m[0] - t
+            return 1e9
+
+        def play(name, t_since=since):
+            n = max(1, len(self.sprites.frames(name)))
+            st = min(step, 0.06, gap_after(tp - t_since) / n)
+            return name, min(int(t_since / max(st, 1e-3)), n - 1)
+
+        def loop(name, per_beat):
+            n = max(1, len(self.sprites.frames(name)))
+            return name, int((tp / beat) * per_beat * speed) % n
+
+        def coin(t):
+            # new random pick per note
+            if getattr(self, "_susie_pick", (None,))[0] != t:
+                self._susie_pick = (t, random.getrandbits(1))
+            return self._susie_pick[1]
+
+        # an event pose wins until the next note
+        if inst == 2:
+            # only sung holds end Ralsei's event pose
+            last_event_t = max([n[0] for n in notes if n[0] <= tp + 1e-6 and n[2] > n[0]] + [-1e9])
+            speed = ev.get("animspeed", 0.5)  # obj_rhythmgame gives Ralsei animspeed 0.5
+        if pose and pose[1] >= last_event_t and hold is None:
+            return loop(pose[0], 1.0)
+        base = pose[0] if pose else READY[inst]
+
+        if inst == 0:
+            spr, changed = kris_sprite(notes, tp)
+            if not last:
+                return loop(base, 1.0) if pose else (base, 0)
+            # strum: frame 1 briefly, then 0. Shorter for fast runs so each strum shows.
+            flash = min(0.05, gap_after(changed) / 2)
+            return spr, 1 if tp - changed < flash else 0
+        if inst == 1:
+            if since < beat * 2:
+                types = {n[1] for n in last}
+                t0 = last[0][0]
+                if 2 in types:  # C-key notes: always a cymbal, left or right
+                    return play("spr_susie_drum_play" if coin(t0) else "spr_susie_drum_play_right")
+                if types == {0}:  # left note: forward hit or left cymbal
+                    return play("spr_susie_drum_play_mid" if coin(t0) else "spr_susie_drum_play")
+                if types == {1}:  # right note: right cymbal
+                    return play("spr_susie_drum_play_right")
+                return play("spr_susie_drum_play_mid")  # both at once: forward
+            return loop(base, 1.0) if pose else (base, 0)
+        # Ralsei: "mid" while a hold is sung, "idle" otherwise. Claps only come from events,
+        # and he claps before his first note.
+        sing = ev.get("mid", ("spr_ralsei_sing_polite", 0))[0]
+        idle = ev.get("idle", (READY[2], 0))[0]
+        if hold is not None:
+            return loop(sing, 1.0)
+        if not any(n[0] <= tp + 1e-6 for n in notes[:1]):
+            return loop("spr_ralsei_sing_clap", 1.0)
+        return loop(idle, 1.0)
+
+    def draw_performers(self):
+        for inst in (2, 1, 0):
+            name, frame = self.performer_pose(inst)
+            x, y = PERF_POS[inst]
+            surf = self.sprites.get(name, frame, scale=2)
+            if surf is None:
+                name = READY[inst]
+                surf = self.sprites.get(name, 0, scale=2)
+            if surf is None:
+                pygame.draw.rect(self.screen, MENU_COLOR[inst], (x, y, 40, 70), 1)
+                continue
+            first = self.sprites.frames(name)[0]
+            gx, gy = self.sprites.origin(name, first)
+            ox, oy = -gx, -gy
+            # shakeamt: jitter that loses 2 px per frame (30 fps)
+            sh = self.event_state(WHO[inst].lower()).get("shake")
+            jitter = 0
+            if sh:
+                frames = (self.trackpos - sh[1]) * 30
+                amt = sh[0] - 2 * frames
+                if amt > 0:
+                    jitter = int(amt) * (1 if int(frames) % 2 == 0 else -1)
+            self.screen.blit(surf, (x + ox * 2 + jitter, y + oy * 2))
+
+    def score_at(self, tp, inst=0):
+        """Score at time tp if every note is perfect. Same points as the game: 100 a note,
+        and a hold adds floor(length / bar * 40) * 10 + 50 when it ends."""
+        score = best = passed = count = 0
+        for n in self.charts[inst].notes:
+            t, end = n[0], n[2]
+            pts_hold = 0
+            if end > t:
+                bar = self.tempo.meter_at(t) or 1.0
+                pts_hold = int((end - t) / bar * 40) * 10 + 50
+            count += 1
+            best += 100 + pts_hold
+            if t <= tp + 1e-6:
+                passed += 1
+                score += 100
+                if end > t and end <= tp + 1e-6:
+                    score += pts_hold
+        return {"score": score, "max": best, "passed": passed, "count": count}
+
+    def song_ranks(self):
+        """[C, B, A, S, T] score needed for each rank: the song's own, or the game's for a base song."""
+        r = self.info.get("ranks")
+        if r and len(r) == 5:
+            return [int(x) for x in r]
+        sid = self.info.get("id")
+        g = getattr(self, "game_ranks", {}) or {}
+        if (
+            not self.info.get("ers_slot")
+            and not self.info.get("neo_header")
+            and sid in self.infos
+            and sid in self.song_ids_with_charts
+            and isinstance(sid, int)
+            and sid < 16
+        ):
+            return g.get(sid) or g.get("default")
+        return None
+
+    @staticmethod
+    def rank_for(score, ranks):
+        if not ranks:
+            return "-"
+        letter = "F"
+        for k, v in zip("CBAST", ranks):
+            if score >= v:
+                letter = k
+        return letter
+
+    def text_outlined(self, x, y, s, col, align="left", scale=1):
+        """draw_text_outline: black outline around the text; scale 2 = twice the size."""
+        surf = self.font.render(str(s), True, col)
+        black = self.font.render(str(s), True, (0, 0, 0))
+        if scale != 1:
+            surf = pygame.transform.scale_by(surf, scale)
+            black = pygame.transform.scale_by(black, scale)
+        w = surf.get_width()
+        x = x - w if align == "right" else (x - w // 2 if align == "center" else x)
+        o = scale
+        for dx, dy in ((-o, 0), (o, 0), (0, -o), (0, o), (-o, -o), (o, o), (-o, o), (o, -o)):
+            self.screen.blit(black, (x + dx, y + dy))
+        self.screen.blit(surf, (x, y))
+
+    def max_combo_at(self, tp, inst=0):
+        """A performer's max combo with every note hit: taps count when hit, long notes when they end."""
+        n = 0
+        for t, _, end, _ in self.charts[inst].notes:
+            if (end <= t and t <= tp + 1e-6) or (end > t and end <= tp + 1e-6):
+                n += 1
+        return n
+
+    def draw_score_bar(self):
+        """SCORE and MAX COMBO under the stage, like the game."""
+        if self.pt is not None:
+            score, combo = self.pt["points"], self.pt["max_combo"]
+        else:
+            tp = max(self.trackpos, 0.0)
+            score, combo = self.score_at(tp)["score"], self.max_combo_at(tp, self.instrument)
+        c0 = NOTE_COLORS[0][0]
+        # combo is for the lane being viewed (Kris in playtest)
+        c1 = NOTE_COLORS[0 if self.pt is not None else self.instrument][1]
+        y = 470 - self.line_h()
+        self.text_outlined(20, y, f"SCORE {min(int(score), 999999):06d}", c0)
+        dx = 0 if self.pt is not None else -24  # keep clear of the editor's song bar on the right
+        self.text_outlined(620 + dx, y, f"MAX COMBO {min(int(combo), 999999):06d}", c1, "right")
+
+    def draw_spotlights(self):
+        """The three obj_rhythmgame_spotlight_solo lights, masked by spr_rhythmgame_bg_overlay."""
+        mask = getattr(self, "_spot_mask", None)
+        if mask is None:
+            src = (
+                self.sprites.get("spr_rhythmgame_bg_overlay", 1)
+                if self.sprites.has("spr_rhythmgame_bg_overlay")
+                else None
+            )
+            if src is None:
+                self._spot_mask = False
+                return
+            mask = pygame.Surface((GAME_W, GAME_H), pygame.SRCALPHA)
+            mask.blit(src, (0, 100))
+            mask.fill((255, 255, 255, 0), special_flags=pygame.BLEND_RGBA_MAX)  # white, keep alpha
+            self._spot_mask = mask
+        if mask is False:
+            return
+        siner = time.perf_counter() * 30
+        floor_y = 370 + math.cos(siner / 20) * (45 / 2)
+        layer = pygame.Surface((GAME_W, GAME_H), pygame.SRCALPHA)
+        for i in range(3):
+            x = 36 + i * 190
+            pygame.draw.ellipse(layer, (133, 160, 232, 255), pygame.Rect(x, round(floor_y - 20), 180, 30))
+        layer.blit(mask, (0, 0), special_flags=pygame.BLEND_RGBA_MULT)
+        self.screen.blit(layer, (0, 0))
+
+    def draw_arrow(self, x, y, col, frame):
+        if not self.sprites.draw(self.screen, "spr_rhythmgame_editor_arrow", frame, x, y, color=col):
+            pygame.draw.polygon(
+                self.screen, col, [(x - 5, y - 5), (x + 5, y), (x - 5, y + 5)], 0 if frame == 0 else 1
+            )
+
+    def draw_tempo_gutter(self):
+        """BPM and time signature markers left of Susie's lane (Shift/Ctrl+click there to add)."""
+        tp, ns = self.trackpos, self.notespeed
+        scr = self.screen
+        bpms = [[0.0, self.info["bpm"]]] + list(self.info.get("bpm_changes", []))
+        for t, b in bpms:
+            y = BOTTOM_Y - (t - tp) * ns
+            if -20 < y < 404:
+                pygame.draw.line(scr, C["white"], (60, y), (115, y))
+                self.text(115, y - self.line_h(), f"{fmt_num(b)} BPM", C["white"], "right")
+        tss = [[0.0, self.info["signature"]]] + list(self.info.get("ts_changes", []))
+        for t, sg in tss:
+            y = BOTTOM_Y - (t - tp) * ns
+            lab = f"{fmt_num(sg * 2)}/8" if sg % 1 == 0.5 else f"{fmt_num(sg)}/4"
+            if -20 < y < 404:
+                pygame.draw.line(scr, C["aqua"], (10, y), (55, y))
+                self.text(10, y - self.line_h(), lab, C["aqua"])
+
+    def draw_lane(self, inst):
+        """One chart lane in the real game's style, with the header icon and name."""
+        scr = self.screen
+        ns, tp = self.notespeed, self.trackpos
+        cx = LANE_X[inst]
+        active = inst == self.instrument
+        bright = 1.0 if active else 0.6
+        cols = [merge(C["black"], c, bright) for c in NOTE_COLORS[inst]]
+        border = merge(C["black"], NOTE_COLORS[inst][1], bright)
+
+        # header: head icon + battle name, at the game's offsets
+        icon, name, hoff = HEADER[inst]
+        ok = self.sprites.draw(
+            scr, icon, 0, cx - hoff - 20, BOTTOM_Y - 234, color=merge(C["black"], C["white"], bright)
+        )
+        if not self.sprites.draw(scr, name, 0, cx - hoff + 20, BOTTOM_Y - 228, color=border):
+            self.text(cx - hoff + 20, BOTTOM_Y - 230, WHO[inst].upper(), border)
+        if not ok:
+            pygame.draw.rect(scr, border, (cx - hoff - 20, BOTTOM_Y - 234, 24, 20), 1)
+
+        top, bot = BOTTOM_Y - 200, BOTTOM_Y + 50
+        lane = pygame.Surface((81, bot - top + 1), pygame.SRCALPHA)
+        lane.fill((0, 0, 0, 191))
+        scr.blit(lane, (cx - 40, top))
+        clip = scr.get_clip()
+        scr.set_clip(pygame.Rect(cx - 40, top, 81, bot - top + 1))
+
+        gray = merge(C["black"], C["gray"], bright)
+        for t, is_bar, _ in self.tempo.lines(
+            max(0.0, tp - (bot - BOTTOM_Y) / ns), tp + (BOTTOM_Y - top) / ns
+        ):
+            y = round(BOTTOM_Y - (t - tp) * ns)
+            if is_bar:
+                pygame.draw.rect(scr, gray, (cx - 40, y - 1, 81, 3))
+            else:
+                pygame.draw.line(scr, gray, (cx - 40, y), (cx + 40, y))
+
+        # hit zone, like the game: buttons for Kris and Susie, orange bar for Ralsei
+        if inst == 0:
+            held_btn = self.held_left(0)
+            for side in (0, 1):
+                # while its long note is held down, the button's outline turns black
+                tint = C["black"] if held_btn[side] is not None else merge(C["black"], C["white"], bright)
+                if not self.sprites.draw(
+                    scr, "spr_rhythmgame_button", side, cx - 20 + side * 40, BOTTOM_Y, color=tint
+                ):
+                    pygame.draw.rect(scr, C["white"], (cx - 39 + side * 40, BOTTOM_Y - 6, 38, 13), 1)
+        elif inst == 1:
+            for side in (0, 1):
+                if not self.sprites.draw(
+                    scr, "spr_rhythmgame_button", 4, cx - 20 + side * 40, BOTTOM_Y, color=cols[side]
+                ):
+                    pygame.draw.rect(scr, cols[side], (cx - 39 + side * 40, BOTTOM_Y - 6, 38, 13), 1)
+        else:
+            pygame.draw.rect(scr, C["black"], (cx - 40, BOTTOM_Y - 2, 81, 5))
+            pygame.draw.rect(scr, merge(C["black"], C["orange"], bright), (cx - 40, BOTTOM_Y - 1, 81, 3))
+
+        self.draw_hit_beams(inst, cx, bright)
+
+        self.draw_notes(inst, cols)
+        scr.set_clip(clip)
+
+        # lane border in the character colour (thicker on the lane being edited)
+        pygame.draw.rect(scr, border, (cx - 41, top - 1, 83, bot - top + 3), 2 if active else 1)
+
+        # bar numbers between lanes (left of Kris) and times (right of Kris)
+        if inst == 0 and self.pt is None:
+            for t, is_bar, bar_no in self.tempo.lines(
+                max(0.0, tp - (bot - BOTTOM_Y) / ns), tp + (BOTTOM_Y - top) / ns
+            ):
+                if is_bar:
+                    y = round(BOTTOM_Y - (t - tp) * ns)
+                    self.text(cx - 75, y - 8, bar_no, C["gray"], "center")
+                    self.text(cx + 75, y - 8, fmt_num(t), C["gray"], "center")
+
+    def _beam(self, frame, x, xs, ys, col, alpha=255):
+        """spr_whitegradientdown_rhythm (origin bottom-centre) stretched like draw_sprite_ext."""
+        src = self.sprites.get("spr_whitegradientdown_rhythm", frame, col)
+        if src is None:
+            g = pygame.Surface((40, 120), pygame.SRCALPHA)
+            for i in range(120):
+                a = 255 * i // 119 if frame != 2 else (255 if i > 110 else 0)
+                pygame.draw.line(g, tuple(col[:3]) + (a,), (0, i), (39, i))
+            src = g
+        w, h = max(1, int(round(40 * xs))), max(1, int(round(120 * ys)))
+        if w < 1 or h < 1:
+            return
+        img = pygame.transform.scale(src, (w, h))
+        if alpha < 255:
+            img.set_alpha(alpha)
+        self.screen.blit(img, (int(round(x - w / 2)), BOTTOM_Y - h))
+
+    def held_left(self, inst):
+        """Pixels left of the note being held in each lane (None = nothing held)."""
+        tp, ns = self.trackpos, self.notespeed
+        out = [None, None, None]
+        notes = self.charts[inst].notes
+        if self.pt is not None and inst == self.pt["inst"]:
+            for lane, i in self.pt["held"].items():
+                out[min(lane, 2)] = max(1.0, (notes[i][2] - tp) * ns)
+            return out
+        if not self.player.playing:
+            return out
+        for n in notes:
+            if n[0] > tp:
+                break
+            if n[2] > tp:
+                out[min(n[1], 2)] = max(1.0, (n[2] - tp) * ns)
+        return out
+
+    def draw_hit_beams(self, inst, cx, bright):
+        """A glow going up from each button that fades after a hit (and stays while held)."""
+        tm = self.hit_timers[inst]
+        held = self.held_left(inst)
+        slots = (cx - 30, cx, cx + 30) if inst == 2 else (cx - 20, cx + 20)
+        for i, x in enumerate(slots):
+            f = 1.0 if held[i] is not None else min(1.0, tm[i] / 5)
+            if f <= 0:
+                continue
+            col = merge(C["black"], NOTE_COLORS[inst][min(i, 1)], bright)
+            w = 9 if inst == 2 else 36
+            self._beam(0, x, w / 40, 1, col, int(200 * f))
+            g = pygame.Surface((w, 8), pygame.SRCALPHA)
+            g.fill((255, 255, 255, int(220 * f)))
+            self.screen.blit(g, (x - w // 2, BOTTOM_Y - 4))
+
+    def draw_clap(self, y, col):
+        if not self.sprites.draw(self.screen, "spr_rhythmgame_note_big", 0, LANE_X[2], y, col):
+            pygame.draw.rect(self.screen, col, (LANE_X[2] - 38, int(y) - 2, 77, 4))
+
+    def draw_note(self, x, y, typ, col, inst):
+        scr = self.screen
+        if inst == 2:
+            if not self.sprites.draw(scr, "spr_rhythmgame_heldnote", 0, x, y, col):
+                pygame.draw.rect(scr, col, (x - 10, y - 3, 21, 7))
+        elif inst == 1 and typ == 2:
+            pygame.draw.rect(scr, col, (LANE_X[1] - 45, y - 1, 91, 3))
+        else:
+            if not self.sprites.draw(scr, "spr_rhythmgame_note", 0, x, y, col):
+                pygame.draw.rect(scr, C["black"], (x - 17, y - 5, 34, 10))
+                pygame.draw.rect(scr, col, (x - 15, y - 3, 30, 6))
+
+    def _tail_fill(self, x, top, bot, col, held):
+        h = max(1, int(round(bot - top)))
+        if held:
+            for i in range(h):  # rows top .. bot-1, same rows as the plain fill below
+                c = merge(C["yellow"], C["orange"], min(1.0, i / 40))
+                pygame.draw.line(self.screen, c, (x - 3, bot - 1 - i), (x + 3, bot - 1 - i))
+        else:
+            pygame.draw.rect(self.screen, col, (x - 3, top, 7, h))
+
+    def draw_hold(self, x, y, yend, col, inst, held=False, typ=0):
+        """Hold note: tail (no outline), then the note on top."""
+        scr = self.screen
+        x, y, yend = int(round(x)), int(round(y)), int(round(yend))
+        if inst == 2:
+            self.draw_note(x, y, typ, col, inst)
+            self._tail_fill(x, yend, y, col, held)
+            if not self.sprites.draw(
+                scr, "spr_rhythmgame_heldnote", 0, x, yend, C["orange"] if held else col
+            ):
+                pygame.draw.rect(scr, col, (x - 10, yend - 3, 21, 7))
+            return
+        # tail
+        self._tail_fill(x, yend, y, col, held)
+        # note (keeps its full outline while held)
+        self.draw_note(x, y, typ, col, inst)
+        # not held: hide the outline where the tail joins
+        if not held:
+            self._tail_fill(x, y - 5, y - 3, col, held)
+
+    def draw_notes(self, inst, cols):
+        scr = self.screen
+        ns, tp = self.notespeed, self.trackpos
+        playing = self.player.playing
+        auto = self.autoplay
+        top = BOTTOM_Y - 200 - 20
+        for i, (t, typ, end, anim) in enumerate(self.charts[inst].notes):
+            y = BOTTOM_Y - (t - tp) * ns
+            yend = BOTTOM_Y - (end - tp) * ns if end > 0 else y
+            if y < top and yend < top:
+                break
+            if yend > GAME_H + 20 and y > GAME_H + 20:
+                continue
+            x = self.note_x(typ, inst)
+            col = cols[min(typ, 2)]
+            held = False
+            if self.pt is not None and inst == self.pt["inst"]:
+                st = self.pt["state"].get(i)
+                if st == "hit" and not (end > tp and t <= tp):
+                    continue
+                if st == "held" or (st == "hit" and end > tp):
+                    held, y, col = True, BOTTOM_Y, C["yellow"]
+                elif st in ("miss", "broken"):
+                    col = C["gray"]
+                    if st == "broken":
+                        y = min(y, BOTTOM_Y)
+                elif st == "skip" and t <= tp:
+                    continue
+                if anim > 0:
+                    pygame.draw.circle(scr, C["yellow"], (x - 15, round(y)), 3)
+                    pygame.draw.circle(scr, C["yellow"], (x + 15, round(y)), 3)
+                if inst == 2 and end <= 0:
+                    self.draw_clap(y, col)
+                elif end > 0:
+                    if yend < y:
+                        self.draw_hold(x, y, yend, col, inst, held, typ)
+                else:
+                    self.draw_note(x, y, typ, col, inst)
+                continue
+            if t <= tp:
+                if end > tp:
+                    # a hold in progress: it was hit, never grey
+                    if playing or auto:
+                        held = True
+                        y = BOTTOM_Y
+                        col = C["yellow"]
+                    elif not auto:
+                        col = C["gray"]
+                elif playing:
+                    if auto:
+                        continue  # hit and gone
+                    if t < tp - 0.12:
+                        col = C["gray"]  # missed (autoplay off)
+                elif not auto and t < tp - 0.12:
+                    col = C["gray"]
+            if (
+                self.drag
+                and inst == self.instrument
+                and self.drag.get("i") == i
+                and self.drag["mode"] in (1, 2)
+            ):
+                col = C["yellow"]
+            if anim > 0:
+                pygame.draw.circle(scr, C["yellow"], (x - 15, round(y)), 3)
+                pygame.draw.circle(scr, C["yellow"], (x + 15, round(y)), 3)
+            if inst == 2 and end <= 0:
+                self.draw_clap(y, col)
+                continue
+            if end > 0:
+                self.draw_hold(x, y, yend, col, inst, held, typ)
+            else:
+                self.draw_note(x, y, typ, col, inst)
+
+    def _lyric_font(self):
+        if getattr(self, "_lfont", None) is None:
+            self._lfont = pygame.font.SysFont("consolas", 28, bold=True)
+            self._lcache = {}
+        return self._lfont
+
+    @staticmethod
+    def lyric_layout(text):
+        """Split a lyric into cells like scr_draw_text_monospace.
+
+        Returns (glyphs, syllables): glyphs = [(string, cells)], where "[3:SMIL]" is one
+        group squeezed into 3 cells; syllables = [cells per syllable] split on '-' and spaces
+        (a space belongs to the syllable before it)."""
+        for ch in "<>+\uff1c\uff1e\uff0b":
+            text = text.replace(ch, "")
+        glyphs, syl, cur = [], [], 0
+        i = 0
+        while i < len(text):
+            ch = text[i]
+            m = re.match(r"\[(\d+):([^\]]*)\]", text[i:])
+            if m:
+                n = int(m.group(1))
+                inner = m.group(2)
+                # hyphens inside a group still split syllables, sharing its cells
+                parts = inner.split("-")
+                for pi, part in enumerate(parts):
+                    share = n * len(part) / max(1, len(inner.replace("-", "")))
+                    glyphs.append((part, share))
+                    cur += share
+                    if pi < len(parts) - 1:
+                        syl.append(cur)
+                        cur = 0
+                i += len(m.group(0))
+                continue
+            if ch == "-":
+                syl.append(cur)
+                cur = 0
+            elif ch == " ":
+                glyphs.append((" ", 1))
+                cur += 1
+                syl.append(cur)
+                cur = 0
+            else:
+                glyphs.append((ch, 1))
+                cur += 1
+            i += 1
+        if cur:
+            syl.append(cur)
+        syl = [c for c in syl if c > 0]
+        # a lone space at the end of the line isn't drawn
+        while glyphs and glyphs[-1][0] == " ":
+            glyphs.pop()
+            if syl:
+                syl[-1] -= 1
+        return glyphs, [c for c in syl if c > 0]
+
+    def _lyric_surface(self, text, fill, edge, cell):
+        """Monospaced lyric text at 2x like scr_draw_text_monospace: every letter in its own
+        cell, [n:TEXT] groups squeezed into n cells, 2px outline in four directions."""
+        key = (text, fill, edge, cell)
+        if key in self._lcache:
+            return self._lcache[key]
+        f = self._lyric_font()
+        h = f.get_linesize()
+        glyphs, _ = self.lyric_layout(text)
+        total = sum(c for _, c in glyphs)
+        surf = pygame.Surface((int(round(cell * total)) + 4, h + 4), pygame.SRCALPHA)
+        x = 0.0
+        for g, cells in glyphs:
+            w = cell * cells
+            if g.strip():
+                if len(g) == 1 and cells == 1:
+                    gf, ge = f.render(g, True, fill), f.render(g, True, edge)
+                    gx = 2 + int(round(x)) + (cell - gf.get_width()) // 2
+                else:
+                    # squeeze the group: draw each letter in a full cell, then scale to fit
+                    tmp_f = pygame.Surface((cell * len(g), h), pygame.SRCALPHA)
+                    tmp_e = pygame.Surface((cell * len(g), h), pygame.SRCALPHA)
+                    for k, ch in enumerate(g):
+                        a, b = f.render(ch, True, fill), f.render(ch, True, edge)
+                        tmp_f.blit(a, (k * cell + (cell - a.get_width()) // 2, 0))
+                        tmp_e.blit(b, (k * cell + (cell - b.get_width()) // 2, 0))
+                    tw = max(1, int(round(w)))
+                    gf = pygame.transform.scale(tmp_f, (tw, h))
+                    ge = pygame.transform.scale(tmp_e, (tw, h))
+                    gx = 2 + int(round(x))
+                for dx, dy in ((-2, 0), (2, 0), (0, -2), (0, 2)):
+                    surf.blit(ge, (gx + dx, 2 + dy))
+                surf.blit(gf, (gx, 2))
+            x += w
+        if len(self._lcache) > 200:
+            self._lcache.clear()
+        self._lcache[key] = surf
+        return surf
+
+    def draw_lyric_line(self):
+        """Karaoke line: white text, wiped blue one syllable per Ralsei note. The blue part
+        shows the censored version when there is one."""
+        i = self.lyric_index_at(self.trackpos)
+        if i < 0 or not self.lyrics[i][1]:
+            return
+        tp = self.trackpos
+        item = self.lyrics[i]
+        t0, txt = item[0], item[1]
+        cens = item[2] if len(item) > 2 and item[2] else ""
+        t1 = self.lyrics[i + 1][0] if i + 1 < len(self.lyrics) else t0 + 3
+
+        sung_text = cens or txt
+        g_base, syl_base = self.lyric_layout(txt)
+        g_sung, syl_sung = self.lyric_layout(sung_text)
+        # syllables come from whichever version marks them with '-'
+        syl = syl_sung if ("-" in sung_text or not cens) else syl_base
+        if not syl:
+            return
+        cells_base = sum(c for _, c in g_base)
+        cells_sung = sum(c for _, c in g_sung)
+
+        # each syllable's time span: Ralsei's note start to its end (or to the next note)
+        notes = [n for n in self.charts[2].notes if t0 - 0.1 <= n[0] < t1 - 0.01]
+        spans = []
+        if notes:
+            for k in range(len(syl)):
+                if k < len(notes):
+                    st = notes[k][0]
+                    nxt = notes[k + 1][0] if k + 1 < len(notes) else t1
+                    en = notes[k][2] if notes[k][2] > st else min(nxt, st + 60 / self.tempo.bpm_at(st))
+                    spans.append((st, max(st + 0.03, min(en, nxt if k + 1 < len(notes) else en))))
+                else:
+                    last = spans[-1][1] if spans else t0
+                    spans.append((last, last + 0.03))
+        else:
+            step = (t1 - t0) / len(syl)
+            spans = [(t0 + k * step, t0 + (k + 1) * step) for k in range(len(syl))]
+
+        # 16px cells like the game, squeezed if the line is too long
+        self._lyric_font()
+        cell = min(16, (GAME_W - 24) / max(1, cells_base, cells_sung))
+        scale = cells_sung / max(1, sum(syl))
+        wipe, acc = 0.0, 0.0
+        for k, (st, en) in enumerate(spans):
+            w = syl[k] * scale * cell
+            if tp >= en:
+                wipe = acc + w
+            elif tp > st:
+                wipe = acc + w * (tp - st) / (en - st)
+                break
+            else:
+                break
+            acc += w
+
+        base = self._lyric_surface(txt, C["white"], (16, 16, 40), cell)
+        sung = self._lyric_surface(sung_text, C["blue"], C["white"], cell)
+        x = GAME_W // 2 - base.get_width() // 2
+        y = LYRIC_Y
+        cut = int(round(wipe)) + 2
+        if cens and cut > 2:
+            # hide the real words that Ralsei has already replaced
+            self.screen.blit(
+                base, (x + cut, y), pygame.Rect(cut, 0, base.get_width() - cut, base.get_height())
+            )
+        else:
+            self.screen.blit(base, (x, y))
+        if cut > 2:
+            self.screen.blit(sung, (x, y), pygame.Rect(0, 0, min(cut, sung.get_width()), sung.get_height()))
+
+
+def window_icon_surface(sprites):
+    """Dess's angled guitar without its shadow, centred on a square, scaled with hard pixels."""
+    src = sprites.get(ICON_SPRITE, 0) if sprites.has(ICON_SPRITE) else None
+    if src is None:
+        return None
+    src = src.copy()
+    px = pygame.PixelArray(src)
+    for c in ICON_SHADOW:
+        px.replace(c + (255,), (0, 0, 0, 0))
+    del px
+    box = src.get_bounding_rect()
+    src = src.subsurface(box).copy()
+    side = max(src.get_width(), src.get_height())
+    sq = pygame.Surface((side, side), pygame.SRCALPHA)
+    sq.blit(src, ((side - src.get_width()) // 2, (side - src.get_height()) // 2))
+    k = max(1, 64 // side)
+    return pygame.transform.scale(sq, (side * k, side * k))
+
+
+def kris_sprite(notes, tp):
+    """Kris's guitar sprite at time tp and when it last changed, replaying the game's logic:
+    a hit sets the sprite by lane (and flag), and when one of two overlapping holds ends,
+    the game swaps the pose."""
+    spr, changed = "spr_kris_guitar", -1e9
+    evs = []
+    for n in notes:
+        if n[0] > tp + 1e-6:
+            break
+        evs.append((n[0], 0, n))
+        if n[2] > n[0] and n[2] <= tp:
+            evs.append((n[2], 1, n))
+    evs.sort(key=lambda e: (e[0], e[1], e[2][1]))
+    for t, kind, n in evs:
+        if kind == 0:
+            if n[1] == 0:
+                spr = "spr_kris_guitar"
+            else:
+                spr = "spr_kris_guitar_high_hold" if n[3] else "spr_kris_guitar_high"
+            changed = t
+            continue
+        # hold ended: if the other lane is still holding a note that started at another time, swap
+        other = any(
+            m[1] != n[1] and m[0] < t < m[2] and abs(t - m[0]) > 0.1 and abs(n[0] - m[0]) > 1e-6
+            for m in notes
+            if m[0] <= t
+        )
+        if other:
+            if spr == "spr_kris_guitar_high":
+                spr = "spr_kris_guitar" if n[1] == 1 else "spr_kris_guitar_high_hold"
+            else:
+                spr = "spr_kris_guitar_high"
+            changed = t
+    return spr, changed

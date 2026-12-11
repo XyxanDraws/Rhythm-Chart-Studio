@@ -1,5 +1,11 @@
 __pycache__/
-*.chart.json
 build/
 dist/
+release/
 *.spec
+*.zip
+config.json
+output/
+sounds/
+error_log.txt
+.ruff_cache/
