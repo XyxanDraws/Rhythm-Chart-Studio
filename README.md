@@ -99,7 +99,8 @@ exe: `{"1814": "spr_ralsei_sing_clap"}`.
 | F8, F9, Ctrl+E | export ERS, NEO, both |
 | U / I | save / load |
 | F11 | fullscreen |
-| Esc | song menu |
+| Esc | song menu (on the menu: quit) |
+| M (on the menu) | file select music on / off |
 
 ## Bugs
 

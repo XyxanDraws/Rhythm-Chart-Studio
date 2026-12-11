@@ -6,6 +6,6 @@ release/
 *.zip
 config.json
 output/
-sounds/
+/sounds/
 error_log.txt
 .ruff_cache/

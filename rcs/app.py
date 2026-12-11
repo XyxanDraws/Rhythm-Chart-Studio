@@ -58,6 +58,8 @@ class App(ProjectMixin, EditingMixin, PlaytestMixin, StageMixin, TimelineMixin, 
         self.player = Player()
         self.load_sfx()
         self.state = "menu"
+        self.quitting = False
+        self._menu_music_failed = False
         self.menu_sel = 0
         self.instrument = 0
         self.message = ""
@@ -162,8 +164,31 @@ class App(ProjectMixin, EditingMixin, PlaytestMixin, StageMixin, TimelineMixin, 
     def paused(self):
         return not self.player.playing
 
+    def request_quit(self):
+        """Esc on the menu, the Quit item or the window's X: ask first."""
+        msg = "Quit Rhythm Chart Studio?"
+        if self.state == "editor" and self.any_dirty():
+            msg = "You have unsaved changes.\n\nQuit anyway?"
+        if self.dialogs.yes_no("Quit", msg):
+            self.quitting = True
+
+    def menu_music(self):
+        """The file select music (mus/menu.ogg from the game) loops while on the song menu."""
+        want = self.state == "menu" and self.cfg.get("menu_music", True)
+        playing = pygame.mixer.music.get_busy()
+        if want and not playing and not self._menu_music_failed:
+            path = os.path.join(self.cfg.get("mus_dir") or "", "menu.ogg")
+            try:
+                pygame.mixer.music.load(path)
+                pygame.mixer.music.set_volume(0.5)
+                pygame.mixer.music.play(-1, fade_ms=500)
+            except pygame.error:
+                self._menu_music_failed = True  # no game folder yet: try again when it's set
+        elif not want and playing:
+            pygame.mixer.music.fadeout(300)
+
     def handle_menu_event(self, e):
-        n = len(self.menu_items) + 2
+        n = len(self.menu_items) + 3
         if e.type == pygame.KEYDOWN:
             k = e.key
             if k == pygame.K_UP:
@@ -184,10 +209,18 @@ class App(ProjectMixin, EditingMixin, PlaytestMixin, StageMixin, TimelineMixin, 
                     self.import_new_song()
                 elif self.menu_sel == len(self.menu_items) + 1:
                     self.import_mod_folder()
+                elif self.menu_sel == len(self.menu_items) + 2:
+                    self.request_quit()
                 else:
                     self.open_song(self.menu_items[self.menu_sel])
             elif k == pygame.K_F2:
                 self.setup_folders()
+                self._menu_music_failed = False
+            elif k == pygame.K_ESCAPE:
+                self.request_quit()
+            elif k == pygame.K_m:
+                self.cfg["menu_music"] = not self.cfg.get("menu_music", True)
+                self.cfg.save()
         elif e.type == pygame.MOUSEWHEEL:
             self.menu_sel = (self.menu_sel - e.y) % n
             self.play_sfx("snd_menumove")
@@ -528,7 +561,7 @@ class App(ProjectMixin, EditingMixin, PlaytestMixin, StageMixin, TimelineMixin, 
                 f"{sid:02d} - {self.infos[sid]['name']}"
                 + ("" if sid in self.song_ids_with_charts else "  (no chart)")
                 for sid in self.menu_items
-            ] + ["+ NEW CHART from a song file (easy)", "+ Open a mod chart folder (ERS / .neo)"]
+            ] + ["+ NEW CHART from a song file (easy)", "+ Open a mod chart folder (ERS / .neo)", "Quit"]
             top = max(0, min(self.menu_sel - visible // 2, len(items) - visible))
             shown = items[top : top + visible]
             widest = max((self.font.size(t)[0] for t in items), default=0)
@@ -561,7 +594,7 @@ class App(ProjectMixin, EditingMixin, PlaytestMixin, StageMixin, TimelineMixin, 
                 self.text(cx + dx, cy, label, col, "center")
             hint = [
                 "Up/Down: Song   Left/Right: Who   Z/Enter: Open",
-                "F2: Game folder" if self.is_bundled() else "F2: Set folders",
+                ("F2: Game folder" if self.is_bundled() else "F2: Set folders") + "   M: Music   Esc: Quit",
             ]
             for i, t in enumerate(hint):
                 self.text(MW // 2, 286 + i * 18, t, C["gray"], "center")
@@ -857,17 +890,18 @@ class App(ProjectMixin, EditingMixin, PlaytestMixin, StageMixin, TimelineMixin, 
                 if e is None:
                     continue
                 if e.type == pygame.QUIT:
-                    if self.state == "editor" and self.any_dirty():
-                        if not self.dialogs.yes_no("Quit", "You have unsaved changes. Quit anyway?"):
-                            continue
-                    running = False
+                    self.request_quit()
                 elif self.state == "menu":
                     self.handle_menu_event(e)
                 else:
                     self.handle_editor_event(e)
+            if self.quitting:
+                running = False
             self.update(dt)
+            self.menu_music()
             self.draw()
             self.present()
+        pygame.mixer.music.stop()
         self.cfg["notespeed"] = self.cfg.get("notespeed", 150)
         self.cfg.save()
         pygame.quit()
