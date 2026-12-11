@@ -112,7 +112,7 @@ class ProjectMixin:
         return out
 
     def is_bundled(self):
-        return bool(config.bundled("code")) and self.cfg["code_dir"] == config.bundled("code")
+        return bool(config.bundled("sprites")) and self.cfg["sprites_dir"] == config.bundled("sprites")
 
     def pick_game_folder(self, first=False):
         """Ask for chapter5_windows (data.win) and find the game's mus folder."""
@@ -180,24 +180,13 @@ class ProjectMixin:
                 c["output_dir"] = p
                 c.save()
             return
+        # no bundle/: the sprites come from your own export
+        self.pick_game_folder()
         p = self.dialogs.folder(
-            "Exported GML code folder (the one with gml_GlobalScript_scr_rhythmgame_*.gml)", c["code_dir"]
+            "Exported Sprites folder (UndertaleModTool, cancel to skip)", c["sprites_dir"]
         )
-        if p:
-            c["code_dir"] = p
-        p = self.dialogs.folder("Exported Sprites folder (optional, cancel to skip)", c["sprites_dir"])
         if p:
             c["sprites_dir"] = p
-        p = self.dialogs.folder("Game music folder 'mus' (optional, cancel to skip)", c["mus_dir"])
-        if p:
-            c["mus_dir"] = p
-        p = self.dialogs.open_file(
-            "Optional: the game's data.win (for exact sprite positions; cancel to skip)",
-            [("GameMaker data", "*.win"), ("All", "*.*")],
-            c.get("data_win", ""),
-        )
-        if p:
-            c["data_win"] = p
         p = self.dialogs.folder("Output folder for saves and exports (cancel keeps current)", c["output_dir"])
         if p:
             c["output_dir"] = p
@@ -231,7 +220,6 @@ class ProjectMixin:
         dirs = list(extra_dirs) + [
             self.cfg["mus_dir"],
             os.path.dirname(self.cfg["mus_dir"] or ""),
-            os.path.join(self.cfg["code_dir"], "..", "mus"),
         ]
         for d in dirs:
             if not d:

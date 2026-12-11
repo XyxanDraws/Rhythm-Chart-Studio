@@ -1,6 +1,7 @@
 """Rhythm Chart Studio: the main window, input and the song menu."""
 
 import os
+import sys
 import time
 
 import pygame
@@ -68,7 +69,24 @@ class App(ProjectMixin, EditingMixin, PlaytestMixin, StageMixin, TimelineMixin, 
 
     def _load_font(self):
         size = int(self.cfg.get("font_size", 16))
-        return pygame.font.SysFont(self.cfg.get("font") or "consolas", size)
+        cands = [self.cfg.get("font", "")]
+        for fdir in (
+            os.path.join(config.app_dir(), "fonts"),
+            os.path.join(getattr(sys, "_MEIPASS", config.app_dir()), "fonts"),
+        ):
+            if os.path.isdir(fdir):
+                cands += [
+                    os.path.join(fdir, f)
+                    for f in sorted(os.listdir(fdir))
+                    if f.lower().endswith((".ttf", ".otf"))
+                ]
+        for p in cands:
+            if p and os.path.exists(p):
+                try:
+                    return pygame.font.Font(p, size)
+                except (pygame.error, OSError):
+                    pass
+        return pygame.font.Font(None, size + 4)
 
     def say(self, msg):
         print(msg)
@@ -80,7 +98,7 @@ class App(ProjectMixin, EditingMixin, PlaytestMixin, StageMixin, TimelineMixin, 
         key = (s, color)
         surf = self.text_cache.get(key)
         if surf is None:
-            surf = self.font.render(s, True, color)
+            surf = self.font.render(s, False, color)
             if len(self.text_cache) > 3000:
                 self.text_cache.clear()
             self.text_cache[key] = surf
@@ -131,7 +149,6 @@ class App(ProjectMixin, EditingMixin, PlaytestMixin, StageMixin, TimelineMixin, 
         self.tl_undo = []
         self.sel_kind = None  # "lyric" or "event" (selected in the timeline)
         self._last_click = (0.0, (0, 0))
-        self.btn_lyric = self.btn_event = pygame.Rect(0, 0, 0, 0)
         self.panel_page = 0  # see PANEL_TABS
         self.hit_timers = {i: [0.0, 0.0, 0.0] for i in (0, 1, 2)}
         self.hit_cool = {i: [True, True, True] for i in (0, 1, 2)}  # gold beam (perfect) or white
@@ -168,8 +185,6 @@ class App(ProjectMixin, EditingMixin, PlaytestMixin, StageMixin, TimelineMixin, 
                 elif self.menu_sel == len(self.menu_items) + 1:
                     self.import_mod_folder()
                 else:
-                    if not self.cfg["code_dir"]:
-                        self.say("Tip: press F2 to set your exported GML folder.")
                     self.open_song(self.menu_items[self.menu_sel])
             elif k == pygame.K_F2:
                 self.setup_folders()
@@ -337,7 +352,8 @@ class App(ProjectMixin, EditingMixin, PlaytestMixin, StageMixin, TimelineMixin, 
                 self.say("Notes refreshed.")
             elif k == pygame.K_TAB:
                 order = [p for p, _ in PANEL_TABS]
-                self.set_panel_page(order[(order.index(self.panel_page) + 1) % len(order)])
+                i = order.index(self.panel_page) if self.panel_page in order else -1
+                self.set_panel_page(order[(i + 1) % len(order)])
             elif k == pygame.K_MINUS:
                 self.notespeed = max(30, self.notespeed - 15)
             elif k == pygame.K_EQUALS or k == pygame.K_PLUS:
@@ -549,10 +565,8 @@ class App(ProjectMixin, EditingMixin, PlaytestMixin, StageMixin, TimelineMixin, 
             ]
             for i, t in enumerate(hint):
                 self.text(MW // 2, 286 + i * 18, t, C["gray"], "center")
-            if self.is_bundled() and not self.cfg.get("game_dir"):
+            if not self.cfg.get("game_dir"):
                 self.text(MW // 2, 326, "Pick your chapter5_windows folder: press F2", C["red"], "center")
-            elif not self.cfg["code_dir"]:
-                self.text(MW // 2, 326, "No GML code folder set yet: press F2", C["red"], "center")
         finally:
             self.screen = real
         real.blit(pygame.transform.scale(page, (W, H)), (0, 0))
@@ -823,7 +837,7 @@ class App(ProjectMixin, EditingMixin, PlaytestMixin, StageMixin, TimelineMixin, 
         return e
 
     def run(self):
-        if self.is_bundled() and not self.cfg.get("game_dir"):
+        if not self.cfg.get("game_dir"):
             self.draw()
             self.present()
             self.dialogs.info(
@@ -831,17 +845,10 @@ class App(ProjectMixin, EditingMixin, PlaytestMixin, StageMixin, TimelineMixin, 
                 "Pick your DELTARUNE chapter5_windows folder (the one with data.win). "
                 "You can change it later with F2 on the song menu.",
             )
-            self.pick_game_folder(first=True)
-        elif not self.cfg["code_dir"]:
-            self.draw()
-            self.present()
-            self.dialogs.info(
-                "Rhythm Chart Studio",
-                "First run: pick the folder with your exported GML code "
-                "(it has gml_GlobalScript_scr_rhythmgame_notechart.gml), "
-                "then optionally your exported Sprites folder and the game's mus folder.",
-            )
-            self.setup_folders()
+            if self.is_bundled():
+                self.pick_game_folder(first=True)
+            else:
+                self.setup_folders()
         running = True
         while running:
             dt = min(self.clock.tick(60) / 1000.0, 0.1)

@@ -11,13 +11,7 @@ WINDOW_SIZE = (1920, 1080)
 # Timeline (under the stage)
 TL_Y = GAME_H
 TL_X0 = 84
-TL_ROWS = {
-    "lyric": (TL_Y + 24, 36),
-    "cens": (TL_Y + 62, 30),
-    "kris": (TL_Y + 96, 34),
-    "susie": (TL_Y + 134, 34),
-    "ralsei": (TL_Y + 172, 34),
-}
+TL_ROWS = {"lyric": (TL_Y + 28, 44), "events": (TL_Y + 80, 36)}
 
 # Stage. These match obj_rhythmgame.
 BOTTOM_Y = 240  # hit line
@@ -69,7 +63,7 @@ NOTE_COLORS = {
 MENU_COLOR = {1: (234, 121, 200), 0: (0, 162, 232), 2: (181, 230, 29)}
 
 # Side panel
-PANEL_TABS = ((5, "Ranks"), (0, "Lyrics"), (4, "Events"), (1, "Keys"), (2, "More keys"), (3, "Lyric keys"))
+PANEL_TABS = ((0, "Lyrics"), (1, "Keys"), (2, "More keys"), (3, "Lyric keys"))  # 4 = events list (K)
 LIST_EDIT_KEYS = (
     pygame.K_a,
     pygame.K_c,

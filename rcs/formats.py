@@ -18,7 +18,13 @@ Lightner's Live NEO (.neo):
 import os
 import re
 
-# Meaning of the ERS info lines. Lines 3-5 and 7-8 are inferred from example files.
+# The ERS info file, one value per line (from the mod's own readme):
+#   1  song file without guitar         7  low quality preview sound
+#   2  guitar sounds file               8  crisp preview sound
+#   3  length in seconds                9  track start position (usually 0, blank = automatic)
+#   4  BPM                             10  song name
+#   5  note speed                      11  "true" = play files 1 and 2 together, else just one
+#   6  ranks: C, B, A, S, T            12  cover image (a .png in SongAlbums)
 ERS_INFO_KEYS = [
     "track1",
     "track2",
@@ -28,11 +34,10 @@ ERS_INFO_KEYS = [
     "ranks",
     "preview",
     "preview_alt",
-    "",
+    "track_start",
     "name",
-    "",
-    "artist",
-    "",
+    "separate",
+    "cover",
 ]
 
 
@@ -325,6 +330,9 @@ def write_ers(folder, n, song, charts, hard=None):
     if not raw[7]:
         raw[7] = raw[1]
     raw[9] = song.get("name", raw[9])
+    if not raw[10]:
+        # two different files (no guitar + guitar) have to play together
+        raw[10] = "true" if raw[0] != raw[1] else "false"
     p = os.path.join(folder, f"music_timing_customsong_info{n}.txt")
     _write(p, "\n".join(raw) + "\n")
     paths.append(p)

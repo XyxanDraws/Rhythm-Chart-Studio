@@ -3,6 +3,7 @@
 import json
 import math
 import os
+import sys
 import random
 import re
 import time
@@ -242,8 +243,8 @@ class StageMixin:
 
     def text_outlined(self, x, y, s, col, align="left", scale=1):
         """draw_text_outline: black outline around the text; scale 2 = twice the size."""
-        surf = self.font.render(str(s), True, col)
-        black = self.font.render(str(s), True, (0, 0, 0))
+        surf = self.font.render(str(s), False, col)
+        black = self.font.render(str(s), False, (0, 0, 0))
         if scale != 1:
             surf = pygame.transform.scale_by(surf, scale)
             black = pygame.transform.scale_by(black, scale)
@@ -574,7 +575,17 @@ class StageMixin:
 
     def _lyric_font(self):
         if getattr(self, "_lfont", None) is None:
-            self._lfont = pygame.font.SysFont("consolas", 28, bold=True)
+            path = None
+            for fdir in (
+                os.path.join(config.app_dir(), "fonts"),
+                os.path.join(getattr(sys, "_MEIPASS", config.app_dir()), "fonts"),
+            ):
+                if os.path.isdir(fdir):
+                    fl = [f for f in sorted(os.listdir(fdir)) if f.lower().endswith((".ttf", ".otf"))]
+                    if fl:
+                        path = os.path.join(fdir, fl[0])
+                        break
+            self._lfont = pygame.font.Font(path, 32) if path else pygame.font.Font(None, 36)
             self._lcache = {}
         return self._lfont
 
@@ -644,14 +655,14 @@ class StageMixin:
             w = cell * cells
             if g.strip():
                 if len(g) == 1 and cells == 1:
-                    gf, ge = f.render(g, True, fill), f.render(g, True, edge)
+                    gf, ge = f.render(g, False, fill), f.render(g, False, edge)
                     gx = 2 + int(round(x)) + (cell - gf.get_width()) // 2
                 else:
                     # squeeze the group: draw each letter in a full cell, then scale to fit
                     tmp_f = pygame.Surface((cell * len(g), h), pygame.SRCALPHA)
                     tmp_e = pygame.Surface((cell * len(g), h), pygame.SRCALPHA)
                     for k, ch in enumerate(g):
-                        a, b = f.render(ch, True, fill), f.render(ch, True, edge)
+                        a, b = f.render(ch, False, fill), f.render(ch, False, edge)
                         tmp_f.blit(a, (k * cell + (cell - a.get_width()) // 2, 0))
                         tmp_e.blit(b, (k * cell + (cell - b.get_width()) // 2, 0))
                     tw = max(1, int(round(w)))

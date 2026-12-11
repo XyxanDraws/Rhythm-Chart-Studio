@@ -104,3 +104,24 @@ def test_neo_round_trip(tmp_path):
     e = formats.read_neo(str(tmp_path / "out.neo"))
     assert e["charts"] == d["charts"]
     assert e["song"]["lyrics"] == d["song"]["lyrics"]
+
+
+def test_new_song_info_lines(tmp_path):
+    song = {"name": "New", "bpm": 128, "track_length": 61.2, "track1": "a.ogg", "track2": "a.ogg"}
+    formats.write_ers(str(tmp_path), 1, song, {0: [[1.0, 0, 0.0, 0]]})
+    info = (tmp_path / "music_timing_customsong_info1.txt").read_text().splitlines()
+    assert info[0] == info[1] == "CUSTOM_SONGS\\a.ogg"
+    assert info[2] == "61" and info[3] == "128" and info[9] == "New"
+    assert info[10] == "false"  # one file: don't play it twice
+    song["track1"] = "a_noguitar.ogg"
+    formats.write_ers(str(tmp_path), 2, song, {0: []})
+    info = (tmp_path / "music_timing_customsong_info2.txt").read_text().splitlines()
+    assert info[10] == "true"
+
+
+def test_info_lines_kept(tmp_path):
+    make_slot(tmp_path)
+    d = formats.read_ers(str(tmp_path / "music_timing_customsong_info3.txt"))
+    formats.write_ers(str(tmp_path / "out"), 3, d["song"], d["charts"])
+    info = (tmp_path / "out" / "music_timing_customsong_info3.txt").read_text().splitlines()
+    assert info[11] == "someone"  # cover image line untouched

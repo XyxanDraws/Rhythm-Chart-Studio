@@ -38,6 +38,10 @@ def find_mus_dir(game_dir):
     return ""
 
 
+# The game's rhythm scripts ship with the program (rcs/gamecode), so nobody has to export them
+GAME_CODE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "gamecode")
+
+
 def app_dir():
     if getattr(sys, "frozen", False):
         return os.path.dirname(sys.executable)
@@ -45,7 +49,6 @@ def app_dir():
 
 
 DEFAULT_CONFIG = {
-    "code_dir": "",
     "sprites_dir": "",
     "mus_dir": "",
     "output_dir": "",
@@ -69,9 +72,9 @@ class Config(dict):
                 pass
         if not self["output_dir"]:
             self["output_dir"] = os.path.join(app_dir(), "output")
-        # a personal build (build_bundled.bat) carries its own code/sprites/songs: use them
-        # unless you've picked folders yourself
-        for key, sub in (("code_dir", "code"), ("sprites_dir", "sprites"), ("mus_dir", "mus")):
+        self["code_dir"] = GAME_CODE
+        # a build with bundle/ carries its own sprites: use them unless you've picked a folder
+        for key, sub in (("sprites_dir", "sprites"), ("mus_dir", "mus")):
             b = bundled(sub)
             if b and (not self[key] or not os.path.isdir(self[key])):
                 self[key] = b

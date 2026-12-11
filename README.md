@@ -1,5 +1,7 @@
 # Rhythm Chart Studio
 
+![Rhythm Chart Studio editing Raise Up Your Bat](docs/screenshot.png)
+
 Chart editor for the rhythm game in DELTARUNE. Chart Kris, Susie and Ralsei on the real stage,
 add lyrics and events, playtest, and export.
 
@@ -37,9 +39,12 @@ into 3 letters like the game does.
 **Events** (K): sprite changes (`sprite_index`, Ralsei's `mid` / `idle`), `shakeamt` and
 animation speed. Ralsei only claps when an event tells him to.
 
+The timeline under the stage shows lyrics and events too: double-click to add or edit, drag to
+move, right-click to delete. It's still pretty basic.
+
 **Hard mode** (F3): a separate chart per song. Exports as `*_hard.txt` / `*_hard.neo`.
 
-**Ranks** (R, or the Ranks tab): the C / B / A / S / T scores. SCORE counts Kris like the game,
+**Ranks** (R): the C / B / A / S / T scores, shown in the info at the top right. SCORE counts Kris like the game,
 MAX COMBO counts whoever you're looking at.
 
 ## Exporting
@@ -96,35 +101,12 @@ exe: `{"1814": "spr_ralsei_sing_clap"}`.
 | F11 | fullscreen |
 | Esc | song menu |
 
-## Building
-
-Python 3.10+.
-
-```
-py -m pip install -r requirements.txt
-py main.py
-```
-
-It uses pygame-ce, so uninstall regular pygame first if you have it. `build.bat` makes the exe
-in `dist\`.
-
-`bundle/` has the game files the exe needs (rhythm game scripts, the sprites it draws, two menu
-sounds). To remake it, export the game with UndertaleModTool (all code, all sprites, and the
-sounds or just point it at `chapter5_windows`) and run `build_bundled.bat`.
-
-Pushing a `v*` tag makes GitHub Actions build the exe and put the zip on a release.
-
-Tests: `py -m pytest` for the file formats, plus `py tests/e2e.py CODE_DIR SPRITES_DIR song.ogg
-WORK_DIR [MUS_DIR]` (clicks through a whole song) and `py tests/dialogs.py`.
-
 ## Bugs
 
 Crashes get written to `error_log.txt` next to the exe, attach it to the issue.
 
-Not 100% sure about lines 3-8 of the ERS `_info` file (figured out from example files), so if a
-mod reads something wrong that's probably why.
-
 ## License
 
-Code is MIT. DELTARUNE and the game files in `bundle/` belong to Toby Fox and aren't covered by
+Code is MIT. The font (8bitoperator JVE by nipcen) is CC BY-NC-SA 3.0, see
+`fonts/FONT_LICENSE.txt`. DELTARUNE and the game files in `rcs/gamecode` and `bundle/` belong to Toby Fox and aren't covered by
 the MIT license.

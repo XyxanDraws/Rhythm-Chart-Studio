@@ -1,13 +1,13 @@
-"""Copy the game files the editor needs into bundle/, so they get built into the exe.
+"""Copy the game sprites and sounds the editor needs into bundle/, so they get built into the exe.
 
-    python tools/make_bundle.py [CODE_DIR SPRITES_DIR [SFX_DIR]]
+    python tools/make_bundle.py [SPRITES_DIR [SFX_DIR]]
 
-CODE_DIR     UndertaleModTool "Export All Code" folder. Only the rhythm game scripts are copied.
-SPRITES_DIR  "Export All Sprites" folder. Only the sprites the editor draws are copied.
+SPRITES_DIR  UndertaleModTool "Export All Sprites" folder. Only the sprites the editor draws are copied.
 SFX_DIR      exported sound effects, or chapter5_windows to read the two menu sounds from data.win.
 
-Folders that aren't given are taken from config.json or asked for. The game's music is never
-bundled: the exe reads it from the user's own install.
+Folders that aren't given are taken from config.json or asked for. The game's rhythm scripts
+aren't part of the bundle any more: they live in rcs/gamecode. The game's music is never bundled,
+the exe reads it from the user's own install.
 """
 
 import os
@@ -18,7 +18,6 @@ import sys
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
 OUT = os.path.join(ROOT, "bundle")
 
-CODE_FILES = re.compile(r"^gml_(GlobalScript_scr_rhythmgame|Object_obj_rhythmgame).*\.gml$")
 # everything a performer/lane/stage can show, plus anything an event may switch to
 SPRITE_NAMES = re.compile(
     r"^spr_(kris_(guitar|rock)|susie_(drum|rock)|ralsei_(sing|rock)|rhythmgame_|"
@@ -122,7 +121,7 @@ def saved_folders():
         try:
             with open(p, encoding="utf-8") as f:
                 cfg = json.load(f)
-            if cfg.get("code_dir"):
+            if cfg.get("sprites_dir"):
                 return cfg
         except (OSError, ValueError):
             pass
@@ -158,7 +157,7 @@ def data_win_in(p):
 
 
 def find_sfx_source(near, cfg):
-    """Look around the code/Sprites folders (up to 3 levels up) for an SFX export holding the
+    """Look around the Sprites folder (up to 3 levels up) for an SFX export holding the
     menu sounds, else a chapter5_windows/data.win to read them from."""
     dw = data_win_in(cfg.get("data_win", "")) or data_win_in(cfg.get("game_dir", ""))
     seen = set()
@@ -239,23 +238,18 @@ def ask_sfx(found):
 def main():
     args = sys.argv[1:] + ["", "", ""]
     cfg = saved_folders()
-    code = args[0] or cfg.get("code_dir", "")
-    sprites = args[1] or cfg.get("sprites_dir", "")
-    sfx = args[2] or cfg.get("sfx_dir", "")
-    if not os.path.exists(os.path.join(code, "gml_GlobalScript_scr_rhythmgame_notechart.gml")):
-        code = pick("Pick your exported GML code folder (has gml_GlobalScript_scr_rhythmgame_notechart.gml)")
+    sprites = args[0] or cfg.get("sprites_dir", "")
+    sfx = args[1] or cfg.get("sfx_dir", "")
     if not os.path.isdir(sprites):
         sprites = pick("Pick your exported Sprites folder")
-    if not args[2]:  # not given on the command line: ask (suggesting one found nearby)
+    if not args[1]:  # not given on the command line: ask (suggesting one found nearby)
         if not (sfx and os.path.exists(sfx)):
-            sfx = find_sfx_source([code, sprites], cfg)
+            sfx = find_sfx_source([sprites], cfg)
         sfx = ask_sfx(sfx)
     save_sfx_dir(sfx)
-    print(f"Code:    {code}\nSprites: {sprites}\nSFX:     {sfx or '(skipped)'}\n")
+    print(f"Sprites: {sprites}\nSFX:     {sfx or '(skipped)'}\n")
     if not os.path.isdir(sprites):
         sys.exit("No Sprites folder picked.")
-    if not os.path.exists(os.path.join(code, "gml_GlobalScript_scr_rhythmgame_notechart.gml")):
-        sys.exit(f"No gml_GlobalScript_scr_rhythmgame_notechart.gml in {code}")
 
     def _writable(func, path, _exc):  # read-only files (e.g. copied from a game export) on Windows
         os.chmod(path, 0o666)
@@ -265,8 +259,6 @@ def main():
         shutil.rmtree(OUT, onexc=_writable) if sys.version_info >= (3, 12) else shutil.rmtree(
             OUT, onerror=_writable
         )
-    n = copy_tree_filtered(code, os.path.join(OUT, "code"), lambda f: bool(CODE_FILES.match(f)))
-    print(f"code:    {n} scripts")
     n = copy_tree_filtered(sprites, os.path.join(OUT, "sprites"), lambda f: bool(SPRITE_NAMES.match(f)))
     print(f"sprites: {n} sprites")
     want = {"snd_menumove", "snd_select"}  # the sounds the editor plays (App.SFX)

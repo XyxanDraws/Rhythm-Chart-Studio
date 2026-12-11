@@ -15,12 +15,12 @@ if exist "dist\RhythmChartStudio.exe" (
 )
 rem bundle\ (made by build_bundled.bat) is packed into the exe when it's there
 set EXTRA=
-if exist "bundle\code" set EXTRA=--add-data "bundle;bundle"
+if exist "bundle\sprites" set EXTRA=--add-data "bundle;bundle"
 set ICON=%~dp0icon.ico
 if exist "bundle\icon.ico" set ICON=%~dp0bundle\icon.ico
 if exist "%ICON%" set EXTRA=%EXTRA% --icon "%ICON%"
 if not exist "%ICON%" echo WARNING: no icon.ico, the exe gets the default icon
-python -m PyInstaller --noconfirm --onefile --windowed --name RhythmChartStudio %EXTRA% main.py || goto fail
+python -m PyInstaller --noconfirm --onefile --windowed --name RhythmChartStudio %EXTRA% --add-data "fonts;fonts" --add-data "rcs\gamecode;rcs\gamecode" main.py || goto fail
 python tools\check_icon.py "dist\RhythmChartStudio.exe" "%ICON%"
 rem Explorer caches exe icons
 ie4uinit.exe -ClearIconCache >nul 2>&1
