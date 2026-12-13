@@ -25,7 +25,7 @@ from .constants import (
 )
 from .sprites import Sprites
 from .timing import round_to_beat
-from .ui import InAppDialogs
+from .ui import InAppDialogs, draw_text_box, edit_key, insert_text
 from .util import merge
 from .editing import EditingMixin
 from .panel import PanelMixin
@@ -132,7 +132,9 @@ class App(ProjectMixin, EditingMixin, PlaytestMixin, StageMixin, TimelineMixin, 
         self.autoplay = True
         self.savecon = 0
         self.typecon = 0
+        self.typepos = None  # cursor in typestring (None = end)
         self.typestring = ""
+        self.typepos = None
         self.typetime = 0.0
         self.drag = None  # dict for mouse edits
         self.scrolling = False
@@ -235,21 +237,24 @@ class App(ProjectMixin, EditingMixin, PlaytestMixin, StageMixin, TimelineMixin, 
         shift = mods & pygame.KMOD_SHIFT
 
         if e.type == pygame.TEXTINPUT and self.typecon:
-            if self.typecon in (3, 4):
-                self.typestring += e.text
-            else:
-                self.typestring += "".join(ch for ch in e.text if ch.isdigit() or ch in "./")
+            txt = (
+                e.text
+                if self.typecon in (3, 4)
+                else "".join(ch for ch in e.text if ch.isdigit() or ch in "./")
+            )
+            self.typestring, self.typepos = insert_text(self.typestring, self.typepos, txt)
             return
 
         if e.type == pygame.KEYDOWN:
             k = e.key
             # typing a time signature / bpm
             if self.typecon:
-                if k == pygame.K_BACKSPACE:
-                    self.typestring = self.typestring[:-1]
+                if edit_key(self.typestring, self.typepos, e) is not None:
+                    self.typestring, self.typepos = edit_key(self.typestring, self.typepos, e)
                 elif k == pygame.K_ESCAPE:
                     self.typecon = 0
                     self.typestring = ""
+                    self.typepos = None
                     pygame.key.stop_text_input()
                 elif k in (pygame.K_RETURN, pygame.K_KP_ENTER) or (
                     k == pygame.K_SPACE and self.typecon in (1, 2)
@@ -389,11 +394,11 @@ class App(ProjectMixin, EditingMixin, PlaytestMixin, StageMixin, TimelineMixin, 
                 i = order.index(self.panel_page) if self.panel_page in order else -1
                 self.set_panel_page(order[(i + 1) % len(order)])
             elif k == pygame.K_MINUS:
-                self.notespeed = max(30, self.notespeed - 15)
+                self.notespeed = max(15, self.notespeed - 15)
             elif k == pygame.K_EQUALS or k == pygame.K_PLUS:
-                self.notespeed = min(300, self.notespeed + 15)
+                self.notespeed = min(600, self.notespeed + 15)
             elif k == pygame.K_0:
-                self.notespeed = float(self.cfg.get("notespeed", 150))
+                self.notespeed = self.song_notespeed()
             elif k == pygame.K_LEFTBRACKET:
                 self.change_speed(-1)
             elif k == pygame.K_RIGHTBRACKET:
@@ -427,7 +432,7 @@ class App(ProjectMixin, EditingMixin, PlaytestMixin, StageMixin, TimelineMixin, 
                 self.seek(self.trackpos - e.y * 40 / self.tl_pps)
         elif e.type == pygame.MOUSEWHEEL:
             if ctrl:
-                self.notespeed = max(30, min(300, self.notespeed + 15 * e.y))
+                self.notespeed = max(15, min(600, self.notespeed + 15 * e.y))
             else:
                 beat = 60 / self.tempo.bpm_at(self.trackpos)
                 step = beat * (2 if shift else 0.5)
@@ -760,7 +765,7 @@ class App(ProjectMixin, EditingMixin, PlaytestMixin, StageMixin, TimelineMixin, 
         what = "BPM" if self.typecon == 2 else "time signature (like 7/8)"
         lines = [
             (f"New {what} at {self.typetime:.2f}s:", C["white"]),
-            (self.typestring + "_", C["yellow"]),
+            (self.typestring + "  ", C["yellow"]),
             ("Enter / Space / click = OK   Esc = cancel", C["gray"]),
             ("Leave it empty to remove the change here", C["gray"]),
         ]
@@ -772,7 +777,12 @@ class App(ProjectMixin, EditingMixin, PlaytestMixin, StageMixin, TimelineMixin, 
         self.screen.blit(box, (x0, y0))
         pygame.draw.rect(self.screen, C["yellow"], (x0, y0, w, h), 1)
         for i, (t, c) in enumerate(lines):
-            self.text(x0 + 12, y0 + 8 + i * lh, t, c)
+            if i == 1:
+                draw_text_box(
+                    self, pygame.Rect(x0 + 6, y0 + 5 + lh, w - 12, lh), self.typestring, self.typepos, c
+                )
+            else:
+                self.text(x0 + 12, y0 + 8 + i * lh, t, c)
 
     def draw_mouse_edit(self):
         scr = self.screen

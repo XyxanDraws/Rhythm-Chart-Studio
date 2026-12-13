@@ -19,7 +19,7 @@ from .constants import (
     W,
     WHO,
 )
-from .ui import Field
+from .ui import Field, draw_text_box
 from .util import fmt_num
 
 
@@ -328,8 +328,15 @@ class PanelMixin:
                 f"{fmt_num(sig / sigmul)}/{fmt_num(4 / sigmul)}",
                 C["red"],
             ),
-            (f"Zoom {int(self.notespeed)}  (- and = change it)", C["gray"]),
-            (f"Note speed {fmt_num(self.song_notespeed())} in game  (J / click: change)", C["white"]),
+            (
+                f"Note speed {fmt_num(self.song_notespeed())}  (J / click: change)"
+                + (
+                    f"   zoomed to {int(self.notespeed)}, 0 resets"
+                    if self.notespeed != self.song_notespeed()
+                    else ""
+                ),
+                C["white"],
+            ),
             (
                 (
                     "Difficulty: HARD   (F3 / click: Normal)"
@@ -434,13 +441,18 @@ class PanelMixin:
                 if sel:
                     pygame.draw.rect(scr, (50, 50, 20), (x0 + 2, y - 1, PANEL_W - 4, lh))
                 col = C["yellow"] if i == cur else (C["gray"] if not txt else C["white"])
-                if self.typecon in (3, 4) and sel:
-                    label = ("Ralsei: " if self.typecon == 4 else "") + self.typestring + "_"
-                    col = C["yellow"] if self.typecon == 3 else (255, 150, 220)
-                else:
-                    label = (txt or "(clear)") + (f"  /  {cens}" if cens else "")
                 self.text(x0 + 6, y, f"{t:7.2f}", C["gray"])
                 tx = x0 + 14 + self.font.size("0000.00")[0]
+                if self.typecon in (3, 4) and sel:
+                    col = C["yellow"] if self.typecon == 3 else (255, 150, 220)
+                    if self.typecon == 4:
+                        self.text(tx, y, "Ralsei:", col)
+                        tx += self.font.size("Ralsei: ")[0]
+                    box = pygame.Rect(tx - 6, y - 3, x0 + PANEL_W - tx, lh)
+                    draw_text_box(self, box, self.typestring, self.typepos, col)
+                    y += lh
+                    continue
+                label = (txt or "(clear)") + (f"  /  {cens}" if cens else "")
                 surf = self.font.render(label, False, col)
                 scr.blit(surf, (tx, y), pygame.Rect(0, 0, x0 + PANEL_W - 4 - tx, surf.get_height()))
                 y += lh
@@ -539,6 +551,7 @@ class PanelMixin:
             self.lyr_sel = next(i for i, x in enumerate(L) if x[0] == t and x[1] == "")
             if not shift:
                 self.typecon, self.typestring = 3, ""
+                self.typepos = None
                 pygame.key.start_text_input()
             return True
         if not L:
@@ -552,10 +565,12 @@ class PanelMixin:
             self.seek(L[self.lyr_sel][0])
         elif k in (pygame.K_RETURN, pygame.K_KP_ENTER):
             self.typecon, self.typestring = 3, L[self.lyr_sel][1]
+            self.typepos = None
             pygame.key.start_text_input()
         elif k == pygame.K_c:
             item = L[self.lyr_sel]
             self.typecon, self.typestring = 4, (item[2] if len(item) > 2 else "")
+            self.typepos = None
             pygame.key.start_text_input()
         elif k == pygame.K_DELETE:
             del L[self.lyr_sel]
@@ -605,10 +620,11 @@ class PanelMixin:
             self.dialogs.info("Note speed", "Pick a note speed between 15 and 600.")
             return
         self.info["notespeed"] = v
+        self.notespeed = v
         self.info_dirty = True
         for c in self.charts.values():
             c.dirty = True
-        self.say(f"Note speed {fmt_num(v)}. F4 playtests at this speed.")
+        self.say(f"Note speed {fmt_num(v)}")
 
     def edit_ranks(self):
         cur = self.song_ranks() or [0, 0, 0, 0, 0]

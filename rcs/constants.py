@@ -90,7 +90,7 @@ TOOLTIPS_GAME = (
     "Alt: Snap to thirds",
     "Space/P: Play/Pause",
     "Up/Down, Wheel: Scroll",
-    "-/=/0: Zoom",
+    "-/=: Zoom  0: Song note speed",
     "1/2/3 or click lane: Susie/Kris/Ralsei",
     "W/E: Guitar stem off/on",
     "V/B/N: Playback start marker",

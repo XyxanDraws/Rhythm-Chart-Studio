@@ -319,6 +319,7 @@ class ProjectMixin:
         if not self.info.get("track_length"):
             self.info["track_length"] = round(self.player.length, 3)
         self.state = "editor"
+        self.notespeed = self.song_notespeed()  # the lanes scroll like the game until you zoom
         total = sum(len(c.notes) for c in self.charts.values())
         if total == 0:
             self.say("Ready! Click inside a lane to add notes while paused, SPACE plays. F1 = help")
