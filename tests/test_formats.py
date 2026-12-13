@@ -125,3 +125,18 @@ def test_info_lines_kept(tmp_path):
     formats.write_ers(str(tmp_path / "out"), 3, d["song"], d["charts"])
     info = (tmp_path / "out" / "music_timing_customsong_info3.txt").read_text().splitlines()
     assert info[11] == "someone"  # cover image line untouched
+
+
+def test_note_speed_is_saved(tmp_path):
+    make_slot(tmp_path)
+    d = formats.read_ers(str(tmp_path / "music_timing_customsong_info3.txt"))
+    assert d["song"]["notespeed"] == 220
+    d["song"]["notespeed"] = 95
+    formats.write_ers(str(tmp_path / "out"), 3, d["song"], d["charts"])
+    assert formats.read_ers(str(tmp_path / "out" / "music_timing_customsong3.txt"))["song"]["notespeed"] == 95
+    (tmp_path / "Song.neo").write_text(NEO)
+    n = formats.read_neo(str(tmp_path / "Song.neo"))
+    assert n["song"]["notespeed"] == 180
+    n["song"]["notespeed"] = 95
+    formats.write_neo(str(tmp_path / "out.neo"), n["song"], n["charts"])
+    assert formats.read_neo(str(tmp_path / "out.neo"))["song"]["notespeed"] == 95

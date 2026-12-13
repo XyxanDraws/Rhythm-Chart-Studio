@@ -319,8 +319,7 @@ def write_ers(folder, n, song, charts, hard=None):
         raw[1] = track2 if "\\" in track2 or "/" in track2 else "CUSTOM_SONGS\\" + os.path.basename(track2)
     raw[2] = ers_num(round(song.get("track_length") or 0))
     raw[3] = ers_num(song.get("bpm", 120))
-    if not raw[4]:
-        raw[4] = ers_num(song.get("notespeed", 120))
+    raw[4] = ers_num(song.get("notespeed") or raw[4] or 120)
     if song.get("ranks"):
         raw[5] = ", ".join(str(int(x)) for x in song["ranks"])
     elif not raw[5]:

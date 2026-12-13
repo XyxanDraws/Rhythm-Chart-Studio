@@ -408,6 +408,8 @@ class App(ProjectMixin, EditingMixin, PlaytestMixin, StageMixin, TimelineMixin, 
                 self.cfg["stage_bg"] = not self.cfg.get("stage_bg", True)
             elif k == pygame.K_r:
                 self.edit_ranks()
+            elif k == pygame.K_j:
+                self.edit_notespeed()
             elif k == pygame.K_h:
                 self.auto_high(clear=shift)
             elif k == pygame.K_F3:

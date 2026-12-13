@@ -26,6 +26,7 @@ class PlaytestMixin:
         start = max(0.0, tp - meter)  # one bar of lead-in
         state = {i: "skip" for i, n in enumerate(notes) if n[0] < start + 0.05 and start > 0}
         self.pt = {
+            "zoom": self.notespeed,
             "inst": inst,
             "state": state,
             "held": {},
@@ -40,6 +41,7 @@ class PlaytestMixin:
             "done": False,
             "stem": self.player.stem_on,
         }
+        self.notespeed = self.song_notespeed()  # notes scroll like they will in the game
         self.drag = None
         self.hit_timers = {i: [0.0, 0.0, 0.0] for i in (0, 1, 2)}
         self.player.set_stem(True)
@@ -56,6 +58,7 @@ class PlaytestMixin:
         self.player.loop = True
         self.player.set_stem(pt["stem"])
         c = pt["counts"]
+        self.notespeed = pt["zoom"]
         self.pt = None
         self.seek(pt["return_pos"])
         self.say(

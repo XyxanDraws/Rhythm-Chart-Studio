@@ -759,6 +759,37 @@ def ranks():
 step("Score, note count and ranks", ranks)
 
 
+# ------------------------------------------------------------------ note speed and animation timing
+def notespeed():
+    if app.state != "editor":
+        app.open_song(app.menu_items[0])
+    zoom = app.notespeed
+    D.push(95)
+    key(pg.K_j)
+    check(app.song_notespeed() == 95 and app.info_dirty, "J sets the song's note speed")
+    D.push(5)
+    key(pg.K_j)
+    check(app.song_notespeed() == 95, "silly note speeds are refused")
+    app.start_playtest()
+    check(app.notespeed == 95, "playtest scrolls at the song's note speed")
+    key(pg.K_ESCAPE)
+    check(app.pt is None and app.notespeed == zoom, "the editor zoom comes back after playtest")
+    # a looping pose runs once every beat / animspeed (Ralsei: 0.5, so every 2 beats)
+    beat = 60.0 / app.tempo.bpm_at(0)
+    n = len(app.sprites.frames("spr_ralsei_sing_clap"))
+    if n > 1:
+        app.seek(0.0)
+        frames = []
+        for i in range(8):
+            app.trackpos = (beat * 2) * i / 8
+            frames.append(app.performer_pose(2)[1])
+        check(len(set(frames)) == min(n, 8), f"Ralsei's clap loops every 2 beats ({frames})")
+    key(pg.K_s, mods=(pg.K_LCTRL,))
+
+
+step("Note speed and animation timing", notespeed)
+
+
 # ------------------------------------------------------------------ 12. ERS with only _info + .ogg
 def ers_info_only():
     import glob

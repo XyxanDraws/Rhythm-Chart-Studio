@@ -329,6 +329,7 @@ class PanelMixin:
                 C["red"],
             ),
             (f"Zoom {int(self.notespeed)}  (- and = change it)", C["gray"]),
+            (f"Note speed {fmt_num(self.song_notespeed())} in game  (J / click: change)", C["white"]),
             (
                 (
                     "Difficulty: HARD   (F3 / click: Normal)"
@@ -358,6 +359,8 @@ class PanelMixin:
         for line, col in info:
             if line.startswith("Difficulty"):
                 self.diff_rect = pygame.Rect(x0, y, PANEL_W, lh)
+            elif line.startswith("Note speed"):
+                self.speed_rect = pygame.Rect(x0, y, PANEL_W, lh)
             self.text(x0 + 6, y, line, col)
             y += lh
         if self.any_dirty():
@@ -482,6 +485,10 @@ class PanelMixin:
         self.text(x0 + 6, y, "Song's own ranks" if own else "Base game's ranks", C["gray"])
 
     def panel_click(self, mx, my, button):
+        r = getattr(self, "speed_rect", None)
+        if r and r.collidepoint(mx, my) and button == 1:
+            self.edit_notespeed()
+            return
         r = getattr(self, "diff_rect", None)
         if r and r.collidepoint(mx, my) and button == 1:
             self.set_difficulty(1 - self.diff)
@@ -582,6 +589,26 @@ class PanelMixin:
         else:
             return False
         return True
+
+    def song_notespeed(self):
+        return float(self.info.get("notespeed") or 120)
+
+    def edit_notespeed(self):
+        """How fast notes scroll in the game for this song (pixels a second). Saved in ERS (line 5)
+        and NEO ("Note speed"). The editor's own zoom (- and =) is separate."""
+        v = self.dialogs.ask_float(
+            "Note speed", "Note speed in the game (base songs use 60 to 150)", fmt_num(self.song_notespeed())
+        )
+        if v is None:
+            return
+        if not 15 <= v <= 600:
+            self.dialogs.info("Note speed", "Pick a note speed between 15 and 600.")
+            return
+        self.info["notespeed"] = v
+        self.info_dirty = True
+        for c in self.charts.values():
+            c.dirty = True
+        self.say(f"Note speed {fmt_num(v)}. F4 playtests at this speed.")
 
     def edit_ranks(self):
         cur = self.song_ranks() or [0, 0, 0, 0, 0]
