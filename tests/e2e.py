@@ -277,10 +277,11 @@ def lyrics():
     dclick(x, ly + lh // 2)
     check(len(app.lyrics) == 1, f"double-click adds a lyric ({app.lyrics})")
     check(app.lyrics and app.lyrics[0][2] == "Hel-lo friend", "censored version stored")
-    D.push("Hel-lo world", "Hel-lo pal")
+    cy, ch = K.TL_ROWS["cens"]
+    D.push("Hel-lo pal", "Hel-lo world")  # the lyric box opens on Censored first, then the lyric
     time.sleep(0.4)
-    dclick(int(app.tl_x(app.lyrics[0][0])) + 3, ly + lh // 2)
-    check(app.lyrics[0][2] == "Hel-lo pal", "double-click on a lyric edits it")
+    dclick(int(app.tl_x(app.lyrics[0][0])) + 3, cy + ch // 2)
+    check(app.lyrics[0][2] == "Hel-lo pal", "double-click on Censored edits it")
     time.sleep(0.4)
     app.seek(12.0)
     frame()
@@ -313,22 +314,21 @@ def events():
     app.seek(8.2)
     frame()
     key(pg.K_3)
-    ey, eh = K.TL_ROWS["events"]
+    r = app.btn_event
     D.push("ralsei", "sprite_index", "spr_ralsei_sing_clap")
-    time.sleep(0.4)
-    dclick(int(app.tl_x(8.2)), ey + eh // 2)
+    click(r.x + 5, r.y + 5)
     ev = [e for e in app.events if e["who"] == "ralsei"]
     check(len(ev) == 1 and ev[0]["value"] == "spr_ralsei_sing_clap", f"event added ({app.events})")
     # game-only events are refused
     D.push("drums", "target_brightness", "0.5")
-    time.sleep(0.4)
-    dclick(int(app.tl_x(8.6)), ey + eh // 2)
+    click(r.x + 5, r.y + 5)
     check(len(app.events) == 1, "game-only event refused")
-    # Kris shake event
+    # Kris shake event via double-click on his row
+    ky, kh = K.TL_ROWS["kris"]
     D.push("kris", "shakeamt", "10")
     time.sleep(0.4)
-    dclick(int(app.tl_x(9.0)), ey + eh // 2)
-    check(len(app.events) == 2, "double-click on the events row adds an event")
+    dclick(int(app.tl_x(9.0)), ky + kh // 2)
+    check(len(app.events) == 2, "double-click on Kris's row adds an event")
     # Ralsei preview pose uses the event (no holds after it until 8.5)
     app.seek(8.3)
     frame()
@@ -716,6 +716,12 @@ def ranks():
     for inst in (0, 1, 2):
         want = sum(1 for n in app.charts[inst].notes if (n[2] if n[2] > n[0] else n[0]) <= 30.0)
         check(app.max_combo_at(30.0, inst) == want, f"MAX COMBO counts {K.WHO[inst]}'s own notes ({want})")
+    app.set_panel_page(5)
+    frame()
+    r = app.ranks_rect
+    D.push(1000, 2000, 3000, 4000, 5000)
+    click(r.x + 10, r.y + 3)
+    check(app.info.get("ranks") == [1000, 2000, 3000, 4000, 5000], "clicking the Ranks tab edits the ranks")
     app.seek(30.0)
     frame()
     pg.image.save(app.screen, os.path.join(WORK, "ranks_tab.png"))

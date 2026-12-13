@@ -39,12 +39,13 @@ into 3 letters like the game does.
 **Events** (K): sprite changes (`sprite_index`, Ralsei's `mid` / `idle`), `shakeamt` and
 animation speed. Ralsei only claps when an event tells him to.
 
-The timeline under the stage shows lyrics and events too: double-click to add or edit, drag to
-move, right-click to delete. It's still pretty basic.
+The timeline under the stage shows lyrics, Ralsei's censored lines and each performer's events:
+double-click to add or edit, drag to move (lyrics stick to Ralsei's notes), right-click to delete.
 
 **Hard mode** (F3): a separate chart per song. Exports as `*_hard.txt` / `*_hard.neo`.
 
-**Ranks** (R): the C / B / A / S / T scores, shown in the info at the top right. SCORE counts Kris like the game,
+**Ranks** (R, or the Ranks tab): the C / B / A / S / T scores, the rank so far and the best
+possible score. SCORE counts Kris like the game,
 MAX COMBO counts whoever you're looking at.
 
 ## Exporting
