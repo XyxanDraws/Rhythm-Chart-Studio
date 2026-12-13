@@ -44,6 +44,10 @@ double-click to add or edit, drag to move (lyrics stick to Ralsei's notes), righ
 
 **Hard mode** (F3): a separate chart per song. Exports as `*_hard.txt` / `*_hard.neo`.
 
+**Note speed** (J, or click it in the info): how fast notes scroll in the game for this song.
+It's saved in both ERS and NEO and is separate from the BPM and from the editor's zoom. F4
+playtests at this speed.
+
 **Ranks** (R, or the Ranks tab): the C / B / A / S / T scores, the rank so far and the best
 possible score. SCORE counts Kris like the game,
 MAX COMBO counts whoever you're looking at.
@@ -93,6 +97,7 @@ exe: `{"1814": "spr_ralsei_sing_clap"}`.
 | Shift / Ctrl+click far left | time signature / BPM change |
 | H, Shift+H | auto high notes, clear them |
 | G | stage on / off |
+| J | note speed in the game |
 | L, K | lyrics, events |
 | Tab | next panel tab |
 | F3 | Normal / Hard |
