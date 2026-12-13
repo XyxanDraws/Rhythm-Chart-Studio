@@ -151,6 +151,7 @@ class App(ProjectMixin, EditingMixin, PlaytestMixin, StageMixin, TimelineMixin, 
         self.tl_undo = []
         self.sel_kind = None  # "lyric" or "event" (selected in the timeline)
         self._last_click = (0.0, (0, 0))
+        self.btn_lyric = self.btn_event = pygame.Rect(0, 0, 0, 0)
         self.panel_page = 0  # see PANEL_TABS
         self.hit_timers = {i: [0.0, 0.0, 0.0] for i in (0, 1, 2)}
         self.hit_cool = {i: [True, True, True] for i in (0, 1, 2)}  # gold beam (perfect) or white
@@ -517,7 +518,8 @@ class App(ProjectMixin, EditingMixin, PlaytestMixin, StageMixin, TimelineMixin, 
                         break
                     if n[2] > tp:
                         tm = self.hit_timers[inst]
-                        tm[min(n[1], 2)] = max(tm[min(n[1], 2)], 2)
+                        if tm[min(n[1], 2)] <= 1:  # bounce 3 -> 1 like the game (wobble)
+                            tm[min(n[1], 2)] = 3 + 30 * dt
         if self.pt is not None:
             self.playtest_update()
         for tm in self.hit_timers.values():

@@ -270,13 +270,16 @@ class StageMixin:
         else:
             tp = max(self.trackpos, 0.0)
             score, combo = self.score_at(tp)["score"], self.max_combo_at(tp, self.instrument)
+        lh = self.line_h()
+        big = lh * 2
         c0 = NOTE_COLORS[0][0]
         # combo is for the lane being viewed (Kris in playtest)
         c1 = NOTE_COLORS[0 if self.pt is not None else self.instrument][1]
-        y = 470 - self.line_h()
-        self.text_outlined(20, y, f"SCORE {min(int(score), 999999):06d}", c0)
+        self.text_outlined(114, 467 - lh, "SCORE", c0)
+        self.text_outlined(20, 470 - big, f"{min(int(score), 999999):06d}", c0, scale=2)
         dx = 0 if self.pt is not None else -24  # keep clear of the editor's song bar on the right
-        self.text_outlined(620 + dx, y, f"MAX COMBO {min(int(combo), 999999):06d}", c1, "right")
+        self.text_outlined(530 + dx, 467 - lh, "MAX COMBO", c1, "right")
+        self.text_outlined(620 + dx, 470 - big, f"{min(int(combo), 999999):06d}", c1, "right", scale=2)
 
     def draw_spotlights(self):
         """The three obj_rhythmgame_spotlight_solo lights, masked by spr_rhythmgame_bg_overlay."""
@@ -439,25 +442,136 @@ class StageMixin:
                 out[min(n[1], 2)] = max(1.0, (n[2] - tp) * ns)
         return out
 
+    def _sprite_ext(self, name, frame, x, y, xs, ys, col, alpha):
+        """draw_sprite_ext: scaled around the sprite's origin, tinted, with alpha."""
+        src = self.sprites.get(name, frame, col)
+        if src is None or alpha <= 0:
+            return
+        ox, oy = self.sprites.origin(name, self.sprites.frames(name)[0])
+        w, h = max(1, int(round(src.get_width() * xs))), max(1, int(round(src.get_height() * ys)))
+        img = pygame.transform.scale(src, (w, h))
+        img.set_alpha(alpha)
+        self.screen.blit(img, (int(round(x - ox * xs)), int(round(y - oy * ys))))
+
+    def _button_glow(self, x, scale, col, alpha):
+        """The button's silhouette (rounded corners included), filled with one colour."""
+        if alpha <= 0 or not self.sprites.has("spr_rhythmgame_button"):
+            return
+        cache = self.__dict__.setdefault("_btn_glow", {})
+        key = tuple(col[:3])
+        surf = cache.get(key)
+        if surf is None:
+            base = self.sprites.get("spr_rhythmgame_button", 0)
+            surf = pygame.Surface(base.get_size(), pygame.SRCALPHA)
+            m = pygame.mask.from_surface(base)
+            m.to_surface(surf, setcolor=key + (255,), unsetcolor=(0, 0, 0, 0))
+            cache[key] = surf
+        ox, oy = self.sprites.origin("spr_rhythmgame_button", self.sprites.frames("spr_rhythmgame_button")[0])
+        w, h = max(1, round(surf.get_width() * scale)), max(1, round(surf.get_height() * scale))
+        img = pygame.transform.scale(surf, (w, h))
+        img.set_alpha(alpha)
+        self.screen.blit(img, (round(x - ox * scale), round(BOTTOM_Y - oy * scale)))
+
     def draw_hit_beams(self, inst, cx, bright):
-        """A glow going up from each button that fades after a hit (and stays while held)."""
+        """Hit beams as scr_rhythmgame_draw does them: a gold gradient with a white core,
+        width shrinking with the hit timer (eased), kept up while a note is held."""
+        gold = merge(C["black"], (255, 237, 114), bright)
+        white = merge(C["black"], C["white"], bright)
         tm = self.hit_timers[inst]
-        held = self.held_left(inst)
-        slots = (cx - 30, cx, cx + 30) if inst == 2 else (cx - 20, cx + 20)
-        for i, x in enumerate(slots):
-            f = 1.0 if held[i] is not None else min(1.0, tm[i] / 5)
-            if f <= 0:
+        if inst == 2 and getattr(self, "ralsei_clap", False) and self.held_left(2) == [None, None, None]:
+            # clap note: white bar, full-lane gold glow, big note afterimage
+            t = max(tm)
+            if t > 0:
+                beam = (t / 5) ** 2
+                ease = t / 5
+                bar = pygame.Surface((81, 5), pygame.SRCALPHA)
+                bar.fill(tuple(white[:3]) + (int(255 * ease),))
+                self.screen.blit(bar, (cx - 40, BOTTOM_Y - 2))
+                # the afterimage spills past the lane
+                clip = self.screen.get_clip()
+                self.screen.set_clip(pygame.Rect(0, 0, GAME_W, GAME_H))
+                self._sprite_ext(
+                    "spr_rhythmgame_note_hit_big",
+                    int((1 - beam) * 2.9),
+                    cx,
+                    BOTTOM_Y,
+                    (1 - beam) * 0.5 + 1,
+                    (1 - beam) * 0.5 + 1,
+                    merge(white, gold, 1 - ease),
+                    int(255 * ease),
+                )
+                self.screen.set_clip(clip)
+                a = int(255 * min(1.0, beam * 2))
+                self._beam(1, cx, 2, (1 - beam) + 0.25, gold, a)
+                self._beam(2, cx, 2, (1 - beam) + 0.25, white, a)
+            return
+        if inst == 2:
+            # Ralsei: full-height flash, settling to the note's width (9 px)
+            left = self.held_left(inst)
+            for i in range(3):
+                if tm[i] <= 0:
+                    continue
+                beam = (tm[i] / 5) ** 2
+                x = cx - 30 + 30 * i
+                w = 9 + 21 * beam
+                alpha = 255 if left[i] is not None else int(255 * min(1.0, beam * 1.5))
+                self._beam(1, x, w / 40, 1, gold, alpha)
+                self._beam(2, x, w / 40, 1, white, alpha)
+            return
+        held_now = self.held_left(inst)
+        for i in range(2):
+            if tm[i] <= 0:
                 continue
-            col = merge(C["black"], NOTE_COLORS[inst][min(i, 1)], bright)
-            w = 9 if inst == 2 else 36
-            self._beam(0, x, w / 40, 1, col, int(200 * f))
-            g = pygame.Surface((w, 8), pygame.SRCALPHA)
-            g.fill((255, 255, 255, int(220 * f)))
-            self.screen.blit(g, (x - w // 2, BOTTOM_Y - 4))
+            beam = (tm[i] / 5) ** 2
+            if held_now[i] is not None:
+                # keep it wider than the tail while held
+                beam = max(beam, 0.2 + 0.08 * (min(tm[i], 3) - 1))
+            x = cx + (20 if i else -20)
+            if inst == 1:
+                self.sprites.draw(
+                    self.screen,
+                    "spr_rhythmgame_button",
+                    3,
+                    x,
+                    BOTTOM_Y,
+                    white,
+                    alpha=int(255 * min(1.0, tm[i] / 5)),
+                )
+            ease = min(1.0, tm[i] / 5)
+            col = merge(white, gold if self.hit_cool[inst][i] else white, 1 - ease)
+            if held_now[i] is not None:
+                self._button_glow(x, 1.0, merge(C["black"], C["yellow"], bright), 255)
+            self._button_glow(x, 1 + 0.18 * (1 - beam), col, int(255 * ease))
+            if self.hit_cool[inst][i]:
+                self._beam(1, x, beam, 1, gold)
+                self._beam(2, x, beam, 1, white)
+            else:
+                self._beam(0, x, beam, 1, white)
+            glow_a = 215 if held_now[i] is not None else int(230 * ease)
+            if glow_a > 0:
+                g = pygame.Surface((38, 14), pygame.SRCALPHA)
+                g.fill(tuple(merge(gold, white, 0.55)[:3]) + (glow_a,))
+                self.screen.blit(g, (x - 19, BOTTOM_Y - 7))
 
     def draw_clap(self, y, col):
-        if not self.sprites.draw(self.screen, "spr_rhythmgame_note_big", 0, LANE_X[2], y, col):
+        """Ralsei's clap note (spr_rhythmgame_note_big) without its black outline."""
+        key = ("clap", tuple(col[:3]))
+        cache = self.__dict__.setdefault("_clap_cache", {})
+        surf = cache.get(key)
+        if surf is None and self.sprites.has("spr_rhythmgame_note_big"):
+            base = self.sprites.get("spr_rhythmgame_note_big", 0).copy()
+            px = pygame.PixelArray(base)
+            px.replace((0, 0, 0, 255), (0, 0, 0, 0))
+            del px
+            base.fill(tuple(col[:3]) + (255,), special_flags=pygame.BLEND_RGBA_MULT)
+            surf = cache[key] = base
+        if surf is None:
             pygame.draw.rect(self.screen, col, (LANE_X[2] - 38, int(y) - 2, 77, 4))
+            return
+        ox, oy = self.sprites.origin(
+            "spr_rhythmgame_note_big", self.sprites.frames("spr_rhythmgame_note_big")[0]
+        )
+        self.screen.blit(surf, (round(LANE_X[2] - ox), round(y - oy)))
 
     def draw_note(self, x, y, typ, col, inst):
         scr = self.screen

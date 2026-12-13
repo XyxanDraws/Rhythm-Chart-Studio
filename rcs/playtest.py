@@ -159,7 +159,8 @@ class PlaytestMixin:
                 pt["state"][i] = "hit"
                 del pt["held"][lane]
             else:
-                self.hit_timers[inst][lane] = max(self.hit_timers[inst][lane], 2)
+                if self.hit_timers[inst][lane] <= 1:
+                    self.hit_timers[inst][lane] = 3 + 30 * getattr(self, "_dt", 1 / 60)
         while pt["scan"] < len(notes) and notes[pt["scan"]][0] < tp - PT_WINDOWS[-1][0]:
             i = pt["scan"]
             if i not in pt["state"] and not (inst == 0 and notes[i][1] == 2):
