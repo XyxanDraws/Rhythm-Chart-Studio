@@ -93,6 +93,8 @@ class StageMixin:
         tp = self.trackpos
         beat = 60.0 / self.tempo.bpm_at(tp)
         notes = self.charts[inst].notes
+        if self.pt is not None and inst == self.pt["inst"]:
+            notes = self.pt["anim"]  # in playtest your own presses move Kris, not the chart
         last, hold, last_event_t = [], None, -1e9
         for n in notes:
             if n[0] > tp + 1e-6:
@@ -343,7 +345,7 @@ class StageMixin:
         scr = self.screen
         ns, tp = self.notespeed, self.trackpos
         cx = LANE_X[inst]
-        active = inst == self.instrument
+        active = inst == self.instrument or self.pt is not None  # playtest shows all three lit
         bright = 1.0 if active else 0.6
         cols = [merge(C["black"], c, bright) for c in NOTE_COLORS[inst]]
         border = merge(C["black"], NOTE_COLORS[inst][1], bright)

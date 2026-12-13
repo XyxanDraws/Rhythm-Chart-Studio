@@ -40,6 +40,8 @@ class PlaytestMixin:
             "return_pos": self.trackpos,
             "done": False,
             "stem": self.player.stem_on,
+            "anim": [],  # your presses as notes, for Kris's poses
+            "anim_hold": {},
         }
         self.notespeed = self.song_notespeed()  # notes scroll like they will in the game
         self.drag = None
@@ -126,6 +128,8 @@ class PlaytestMixin:
             if n[1] == lane and i not in pt["state"] and abs(n[0] - tp) <= PT_WINDOWS[-1][0]:
                 best = i
                 break
+        flag = self.charts[inst].notes[best][3] if best is not None else 0
+        pt["anim"].append([tp, lane, tp, flag])
         if best is None:
             return
         n = self.charts[inst].notes[best]
@@ -135,6 +139,7 @@ class PlaytestMixin:
         if n[2] > n[0]:
             pt["state"][best] = "held"
             pt["held"][lane] = best
+            pt["anim_hold"][lane] = (pt["anim"][-1], n[2])
         else:
             pt["state"][best] = "hit"
         self.pt_judge(label, points)
@@ -142,6 +147,7 @@ class PlaytestMixin:
     def pt_release(self, lane):
         pt = self.pt
         pt["keys"].discard(lane)
+        pt["anim_hold"].pop(lane, None)
         i = pt["held"].pop(lane, None)
         if i is None:
             return
@@ -157,6 +163,8 @@ class PlaytestMixin:
         inst = pt["inst"]
         notes = self.charts[inst].notes
         tp = self.trackpos
+        for a, end in pt["anim_hold"].values():  # Kris holds his pose while you hold the note
+            a[2] = max(a[2], min(tp, end))
         for lane, i in list(pt["held"].items()):
             if tp >= notes[i][2]:
                 pt["state"][i] = "hit"
