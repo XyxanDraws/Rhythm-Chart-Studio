@@ -122,9 +122,15 @@ class StageMixin:
             st = min(step, 0.06, gap_after(tp - t_since) / n)
             return name, min(int(t_since / max(st, 1e-3)), n - 1)
 
-        def loop(name, per_beat):
+        def loop(name):
+            # obj_rhythmgame_performer: the whole animation runs once every beat / animspeed
+            # (every 3 beats for slow loops in 3/4)
             n = max(1, len(self.sprites.frames(name)))
-            return name, int((tp / beat) * per_beat * speed) % n
+            if speed < 1 and self.tempo.sig_at(tp) == 3:
+                pos = tp / 3 / beat
+            else:
+                pos = tp * speed / beat
+            return name, min(int((pos % 1) * n), n - 1)
 
         def coin(t):
             # new random pick per note
@@ -138,13 +144,13 @@ class StageMixin:
             last_event_t = max([n[0] for n in notes if n[0] <= tp + 1e-6 and n[2] > n[0]] + [-1e9])
             speed = ev.get("animspeed", 0.5)  # obj_rhythmgame gives Ralsei animspeed 0.5
         if pose and pose[1] >= last_event_t and hold is None:
-            return loop(pose[0], 1.0)
+            return loop(pose[0])
         base = pose[0] if pose else READY[inst]
 
         if inst == 0:
             spr, changed = kris_sprite(notes, tp)
             if not last:
-                return loop(base, 1.0) if pose else (base, 0)
+                return loop(base) if pose else (base, 0)
             # strum: frame 1 briefly, then 0. Shorter for fast runs so each strum shows.
             flash = min(0.05, gap_after(changed) / 2)
             return spr, 1 if tp - changed < flash else 0
@@ -159,16 +165,16 @@ class StageMixin:
                 if types == {1}:  # right note: right cymbal
                     return play("spr_susie_drum_play_right")
                 return play("spr_susie_drum_play_mid")  # both at once: forward
-            return loop(base, 1.0) if pose else (base, 0)
+            return loop(base) if pose else (base, 0)
         # Ralsei: "mid" while a hold is sung, "idle" otherwise. Claps only come from events,
         # and he claps before his first note.
         sing = ev.get("mid", ("spr_ralsei_sing_polite", 0))[0]
         idle = ev.get("idle", (READY[2], 0))[0]
         if hold is not None:
-            return loop(sing, 1.0)
+            return loop(sing)
         if not any(n[0] <= tp + 1e-6 for n in notes[:1]):
-            return loop("spr_ralsei_sing_clap", 1.0)
-        return loop(idle, 1.0)
+            return loop("spr_ralsei_sing_clap")
+        return loop(idle)
 
     def draw_performers(self):
         for inst in (2, 1, 0):
