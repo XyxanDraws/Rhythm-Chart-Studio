@@ -42,6 +42,57 @@ def clipboard_text():
         return ""
 
 
+def edit_key(value, pos, e):
+    """Cursor keys for a one-line text box. Returns (value, pos), or None if the key isn't one."""
+    pos = len(value) if pos is None else max(0, min(pos, len(value)))
+    k, ctrl = e.key, e.mod & pygame.KMOD_CTRL
+    if k == pygame.K_LEFT:
+        if ctrl:  # a word at a time
+            while pos and value[pos - 1] == " ":
+                pos -= 1
+            while pos and value[pos - 1] != " ":
+                pos -= 1
+            return value, pos
+        return value, max(0, pos - 1)
+    if k == pygame.K_RIGHT:
+        if ctrl:
+            while pos < len(value) and value[pos] != " ":
+                pos += 1
+            while pos < len(value) and value[pos] == " ":
+                pos += 1
+            return value, pos
+        return value, min(len(value), pos + 1)
+    if k == pygame.K_HOME:
+        return value, 0
+    if k == pygame.K_END:
+        return value, len(value)
+    if k == pygame.K_BACKSPACE:
+        return (value[: pos - 1] + value[pos:], pos - 1) if pos else (value, pos)
+    if k == pygame.K_DELETE:
+        return value[:pos] + value[pos + 1 :], pos
+    return None
+
+
+def insert_text(value, pos, txt):
+    pos = len(value) if pos is None else max(0, min(pos, len(value)))
+    return value[:pos] + txt + value[pos:], pos + len(txt)
+
+
+def draw_text_box(app, rect, value, pos, color, caret_on=True):
+    """value in rect with a caret at pos, scrolled so the caret stays in view."""
+    pos = len(value) if pos is None else max(0, min(pos, len(value)))
+    start = 0
+    while start < pos and app.font.size(value[start:pos])[0] > rect.w - 14:
+        start += 1
+    clip = app.screen.get_clip()
+    app.screen.set_clip(rect.clip(clip) if clip else rect)
+    app.text(rect.x + 6, rect.y + 3, value[start:], color)
+    if caret_on and int(time.time() * 2) % 2 == 0:
+        x = rect.x + 6 + app.font.size(value[start:pos])[0]
+        pygame.draw.line(app.screen, color, (x, rect.y + 3), (x, rect.y + 3 + app.line_h() - 2), 2)
+    app.screen.set_clip(clip)
+
+
 class Field:
     """kind: text | number | int | choice | list. `suggest(values)` gives picks shown under a
     text field; `preview(values)` gives a Surface shown next to the form."""
@@ -52,6 +103,7 @@ class Field:
         self.value = str(value) if value is not None else ""
         self.suggest = suggest
         self.scroll = 0
+        self.pos = None  # cursor; None = at the end
 
 
 class InAppDialogs:
@@ -230,11 +282,7 @@ class InAppDialogs:
                         rr = pygame.Rect(r.x + 20, yy, 680, lh + 6)
                         pygame.draw.rect(app.screen, FIELD_ON if i == cur else FIELD, rr)
                         pygame.draw.rect(app.screen, YELLOW if i == cur else EDGE, rr, 1)
-                        shown = f.value
-                        while app.font.size(shown + "_")[0] > rr.w - 12 and shown:
-                            shown = shown[1:]
-                        caret = "_" if (i == cur and int(time.time() * 2) % 2 == 0) else ""
-                        app.text(rr.x + 6, rr.y + 3, shown + caret, WHITE)
+                        draw_text_box(app, rr, f.value, f.pos if i == cur else None, WHITE, i == cur)
                         hit.append((rr, ("focus", i)))
                     yy += lh + 10
                     for ln in hint_lines:
@@ -280,10 +328,10 @@ class InAppDialogs:
                     if e.type == pygame.TEXTINPUT and f.kind != "choice":
                         txt = e.text
                         if f.kind == "int":
-                            txt = "".join(c for c in txt if c.isdigit() or (c == "-" and not f.value))
+                            txt = "".join(c for c in txt if c.isdigit() or (c == "-" and "-" not in f.value))
                         elif f.kind == "number":
                             txt = "".join(c for c in txt if c.isdigit() or c in ".-")
-                        f.value += txt
+                        f.value, f.pos = insert_text(f.value, f.pos, txt)
                         err = ""
                     elif e.type == pygame.KEYDOWN:
                         k = e.key
@@ -297,10 +345,12 @@ class InAppDialogs:
                             cur = (cur + 1) % len(fields)
                         elif k in (pygame.K_TAB, pygame.K_UP):
                             cur = (cur - 1) % len(fields)
-                        elif k == pygame.K_BACKSPACE and f.kind != "choice":
-                            f.value = f.value[:-1]
                         elif k == pygame.K_v and (e.mod & pygame.KMOD_CTRL) and f.kind != "choice":
-                            f.value += clipboard_text().replace("\r", "").split("\n")[0]
+                            paste = clipboard_text().replace("\r", "").split("\n")[0]
+                            f.value, f.pos = insert_text(f.value, f.pos, paste)
+                        elif f.kind != "choice" and edit_key(f.value, f.pos, e) is not None:
+                            f.value, f.pos = edit_key(f.value, f.pos, e)
+                            err = ""
                         elif k in (pygame.K_LEFT, pygame.K_RIGHT) and f.kind == "choice" and f.options:
                             j = f.options.index(f.value) if f.value in f.options else 0
                             f.value = f.options[(j + (1 if k == pygame.K_RIGHT else -1)) % len(f.options)]
@@ -320,6 +370,7 @@ class InAppDialogs:
                                     cur = act[1]
                                 elif act[0] == "pick":
                                     fields[act[1]].value = act[2]
+                                    fields[act[1]].pos = None
                                     cur = act[1]
                                 break
                     elif e.type == pygame.MOUSEWHEEL:

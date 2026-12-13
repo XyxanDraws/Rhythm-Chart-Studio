@@ -27,7 +27,7 @@ If Windows says it protected your PC: More info > Run anyway.
 - 1 / 2 / 3 or click a lane to switch between Susie, Kris and Ralsei.
 - Notes only change while paused. Left click adds, right click deletes, drag moves,
   Shift+drag makes a hold, Ctrl+click is Kris's high note.
-- Space plays. F4 playtests Kris (Z / X).
+- Space plays. F4 playtests Kris (Z / X): Kris only moves when you press, and all three lanes stay lit.
 - Ctrl+S saves, Ctrl+E exports.
 
 F1 in the editor and the Keys tabs on the right list the rest.
@@ -45,8 +45,8 @@ double-click to add or edit, drag to move (lyrics stick to Ralsei's notes), righ
 **Hard mode** (F3): a separate chart per song. Exports as `*_hard.txt` / `*_hard.neo`.
 
 **Note speed** (J, or click it in the info): how fast notes scroll in the game for this song.
-It's saved in both ERS and NEO and is separate from the BPM and from the editor's zoom. F4
-playtests at this speed.
+It's saved in both ERS and NEO and is separate from the BPM. The lanes in the editor and in F4
+playtest scroll at this speed too; `-` and `=` zoom for editing and `0` goes back to it.
 
 **Ranks** (R, or the Ranks tab): the C / B / A / S / T scores, the rank so far and the best
 possible score. SCORE counts Kris like the game,
@@ -86,7 +86,7 @@ exe: `{"1814": "spr_ralsei_sing_clap"}`.
 | Alt | snap to thirds |
 | Space, P | play / pause |
 | Up / Down, wheel | scroll, Ctrl+wheel zooms |
-| - = 0 | zoom |
+| - = | zoom (0: back to the song's note speed) |
 | [ ] | speed |
 | , . | offset (5 ms) |
 | W / E | guitar stem off / on |

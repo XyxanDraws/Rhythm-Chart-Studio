@@ -763,10 +763,14 @@ step("Score, note count and ranks", ranks)
 def notespeed():
     if app.state != "editor":
         app.open_song(app.menu_items[0])
-    zoom = app.notespeed
+    check(app.notespeed == app.song_notespeed(), "the lanes scroll at the song's note speed")
     D.push(95)
     key(pg.K_j)
     check(app.song_notespeed() == 95 and app.info_dirty, "J sets the song's note speed")
+    check(app.notespeed == 95, "and the lanes follow it")
+    key(pg.K_EQUALS)
+    zoom = app.notespeed
+    check(zoom == 110, "= zooms in")
     D.push(5)
     key(pg.K_j)
     check(app.song_notespeed() == 95, "silly note speeds are refused")
@@ -774,6 +778,20 @@ def notespeed():
     check(app.notespeed == 95, "playtest scrolls at the song's note speed")
     key(pg.K_ESCAPE)
     check(app.pt is None and app.notespeed == zoom, "the editor zoom comes back after playtest")
+    key(pg.K_0)
+    check(app.notespeed == 95, "0 goes back to the song's note speed")
+    # in playtest Kris only moves when you press, and every lane is lit
+    first = app.charts[0].notes[0]
+    app.seek(first[0] + 0.01)
+    app.start_playtest()
+    app.trackpos = first[0] + 0.01
+    check(app.performer_pose(0)[0] == "spr_kris_guitar_ready", "playtest: no press, Kris stays ready")
+    app.pt_press(first[1])
+    app.trackpos += 0.01
+    want = "spr_kris_guitar" if first[1] == 0 else "spr_kris_guitar_high"
+    check(app.performer_pose(0)[0].startswith(want), f"playtest: pressing strums ({app.performer_pose(0)})")
+    app.pt_release(first[1])
+    key(pg.K_ESCAPE)
     # a looping pose runs once every beat / animspeed (Ralsei: 0.5, so every 2 beats)
     beat = 60.0 / app.tempo.bpm_at(0)
     n = len(app.sprites.frames("spr_ralsei_sing_clap"))
