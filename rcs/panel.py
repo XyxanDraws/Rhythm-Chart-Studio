@@ -341,7 +341,6 @@ class PanelMixin:
                 f"Notes S{len(self.charts[1].notes)} K{len(self.charts[0].notes)} R{len(self.charts[2].notes)}",
                 C["gray"],
             ),
-            (self.ranks_line(tp), C["gray"]),
             (
                 "Autoplay ON   F4: Playtest"
                 + (f"  {int(self.player.speed * 100)}%" if self.player.speed != 1 else ""),
@@ -444,18 +443,43 @@ class PanelMixin:
                 y += lh
         elif self.panel_page == 4:
             self.draw_event_list(x0, y, lh)
+        elif self.panel_page == 5:
+            self.draw_ranks_page(x0, y, lh)
         else:
             lines = {1: TOOLTIPS_GAME, 2: TOOLTIPS_EXTRA, 3: TOOLTIPS_LYRICS}[self.panel_page]
             for ln in lines:
                 self.text(x0 + 6, y, ln, C["red"])
                 y += lh
 
-    def ranks_line(self, tp):
+    def draw_ranks_page(self, x0, y, lh):
+        """Ranks tab: the score each rank needs, the rank reached so far, and the best possible."""
         ranks = self.song_ranks()
+        tp = max(self.trackpos, 0.0)
+        sc = self.score_at(tp)
+        best = self.score_at(1e9)["max"]
+        own = bool(self.info.get("ranks"))
+        self.text(x0 + 6, y, "R or click here: edit the ranks", C["yellow"])
+        self.ranks_rect = pygame.Rect(x0, y, PANEL_W, lh * 9)
+        y += lh + 4
         if not ranks:
-            return "Ranks not set  (R: edit)"
-        now = self.rank_for(self.score_at(max(tp, 0.0))["score"], ranks)
-        return "Ranks " + "  ".join(f"{k} {v:,}" for k, v in zip("CBAST", ranks)) + f"  Now {now} (R)"
+            self.text(x0 + 6, y, "Ranks not set (exports use the mods' defaults)", C["gray"])
+            return
+        now = self.rank_for(sc["score"], ranks)
+        top = self.rank_for(best, ranks)
+        for k, v in zip("TSABC", reversed(ranks)):
+            col = C["yellow"] if k == now else (C["white"] if best >= v else C["gray"])
+            self.text(x0 + 6, y, f"{k}", col)
+            self.text(x0 + 40, y, f"{v:,}", col)
+            if best < v:
+                self.text(x0 + 160, y, "out of reach (chart max below it)", C["red"])
+            y += lh
+        self.text(x0 + 6, y, "F   below C", C["yellow"] if now == "F" else C["gray"])
+        y += lh + 4
+        self.text(x0 + 6, y, f"Score now {sc['score']:,}  Rank {now}", C["white"])
+        y += lh
+        self.text(x0 + 6, y, f"Best possible {best:,}  Rank {top}  (Kris, all perfect)", C["gray"])
+        y += lh
+        self.text(x0 + 6, y, "Song's own ranks" if own else "Base game's ranks", C["gray"])
 
     def panel_click(self, mx, my, button):
         r = getattr(self, "diff_rect", None)
@@ -466,6 +490,11 @@ class PanelMixin:
             if r.collidepoint(mx, my) and button == 1:
                 self.set_panel_page(page)
                 return
+        if self.panel_page == 5 and button == 1:
+            r = getattr(self, "ranks_rect", None)
+            if r and r.collidepoint(mx, my):
+                self.edit_ranks()
+            return
         if self.panel_page == 4 and button == 1:
             top = getattr(self, "panel_list_top", 0)
             rows = getattr(self, "ev_rows", [])
