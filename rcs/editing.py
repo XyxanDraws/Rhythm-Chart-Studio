@@ -249,6 +249,7 @@ class EditingMixin:
                 self.lyrics_changed()
             self.typecon = 0
             self.typestring = ""
+            self.typepos = None
             pygame.key.stop_text_input()
             return
         if self.typecon == 1:
@@ -282,6 +283,7 @@ class EditingMixin:
                 self.say("invalid bpm")
         self.typecon = 0
         self.typestring = ""
+        self.typepos = None
         pygame.key.stop_text_input()
         self.update_caption()
 
@@ -355,9 +357,11 @@ class EditingMixin:
             t = round_to_beat(raw, self.tempo.bpm_at(raw), 2, self.tempo.segment_at(raw)[0])
             if keys[pygame.K_LSHIFT] or keys[pygame.K_RSHIFT]:
                 self.typecon, self.typetime, self.typestring = 1, max(0.0, t), ""
+                self.typepos = None
                 pygame.key.start_text_input()
             elif keys[pygame.K_LCTRL] or keys[pygame.K_RCTRL]:
                 self.typecon, self.typetime, self.typestring = 2, max(0.0, t), ""
+                self.typepos = None
                 pygame.key.start_text_input()
 
     def erase_at(self, mx, my):

@@ -1,5 +1,6 @@
 """Drawing the stage: performers, lanes, notes, hit effects, score bar and lyric line."""
 
+import colorsys
 import json
 import math
 import os
@@ -200,6 +201,7 @@ class StageMixin:
                 amt = sh[0] - 2 * frames
                 if amt > 0:
                     jitter = int(amt) * (1 if int(frames) % 2 == 0 else -1)
+            jitter += self.pt_shake(inst)  # a hurt in playtest shakes Kris
             self.screen.blit(surf, (x + ox * 2 + jitter, y + oy * 2))
 
     def score_at(self, tp, inst=0):
@@ -316,6 +318,62 @@ class StageMixin:
         layer.blit(mask, (0, 0), special_flags=pygame.BLEND_RGBA_MULT)
         self.screen.blit(layer, (0, 0))
 
+    def stage_fame(self):
+        """(fame, combo) for the side spotlights: the playtest's own, or in the editor what a
+        perfect run of Kris's chart would have by now (fame starts at 6000, +100 a note)."""
+        if self.pt is not None:
+            return self.pt["fame"], self.pt["combo"]
+        tp = max(self.trackpos, 0.0)
+        n = sum(1 for nt in self.charts[0].notes if nt[0] <= tp and nt[1] != 2)
+        return min(12000, 6000 + 100 * n), n
+
+    def spotlight_col(self, i, fame, combo):
+        """The lens colour of row i (0 top .. 2 bottom), from obj_rhythmgame's spotlight_col."""
+        dark, red, blue, light = (45, 45, 45), (189, 15, 23), (74, 124, 232), (121, 215, 255)
+        if fame >= 12000 and combo >= 15:
+            # a full crowd: the lights jump to the next rainbow colour on every beat
+            # (hue += 106.25), and keep jumping in time while paused
+            bpm = self.tempo.bpm_at(max(self.trackpos, 0.0)) or 120
+            t = self.trackpos if self.player.playing else time.perf_counter()
+            hue = (int(t * bpm / 60) * 106.25 + i * 85) % 255
+            r, g, b = colorsys.hsv_to_rgb(hue / 255, 43 / 255, 223 / 255)
+            return int(r * 255), int(g * 255), int(b * 255)
+
+        def inv(a, b, v):
+            return max(0.0, min(1.0, (v - a) / (b - a)))
+
+        col = merge(red, blue, inv(3000, 4000, fame))
+        sscore = fame - 4000 + i * 2000
+        if fame < 6000:
+            return merge(dark, col, inv(0, 2000, sscore))
+        return merge(col, light, inv(6000, 8000, sscore))
+
+    def draw_side_spotlights(self):
+        """The six spotlights down the sides of the stage (spr_rhythmgame_spotlight): the lamp,
+        its lens in the crowd's colour, and a soft glow once the crowd is loud enough."""
+        if not self.sprites.has("spr_rhythmgame_spotlight"):
+            return
+        fame, combo = self.stage_fame()
+        for i, y in enumerate((66, 146, 226)):
+            col = self.spotlight_col(i, fame, combo)
+            layers = [(1, None, None), (5, col, None)]
+            if fame >= (12000, 10000, 8000)[i]:
+                layers.append((6, col, 0.1))
+            for frame, tint, add in layers:
+                spr = self.sprites.get("spr_rhythmgame_spotlight", frame, color=tint)
+                if spr is None:
+                    continue
+                flip = pygame.transform.flip(spr, True, False)
+                if add:
+                    spr = spr.copy()
+                    spr.fill((int(255 * add),) * 3, special_flags=pygame.BLEND_RGB_MULT)
+                    flip = pygame.transform.flip(spr, True, False)
+                    self.screen.blit(spr, (16, y), special_flags=pygame.BLEND_RGB_ADD)
+                    self.screen.blit(flip, (GAME_W - 16 - flip.get_width(), y), special_flags=pygame.BLEND_RGB_ADD)
+                else:
+                    self.screen.blit(spr, (16, y))
+                    self.screen.blit(flip, (GAME_W - 16 - flip.get_width(), y))
+
     def draw_arrow(self, x, y, col, frame):
         if not self.sprites.draw(self.screen, "spr_rhythmgame_editor_arrow", frame, x, y, color=col):
             pygame.draw.polygon(
@@ -340,6 +398,11 @@ class StageMixin:
                 pygame.draw.line(scr, C["aqua"], (10, y), (55, y))
                 self.text(10, y - self.line_h(), lab, C["aqua"])
 
+    def fc(self, col):
+        """A colour turned red by the lane's damage flash (scr_rhythmgame_damage_flash)."""
+        fl = getattr(self, "_flash", 0.0)
+        return merge(col, C["red"], fl) if fl > 0 else col
+
     def draw_lane(self, inst):
         """One chart lane in the real game's style, with the header icon and name."""
         scr = self.screen
@@ -347,13 +410,23 @@ class StageMixin:
         cx = LANE_X[inst]
         active = inst == self.instrument or self.pt is not None  # playtest shows all three lit
         bright = 1.0 if active else 0.6
-        cols = [merge(C["black"], c, bright) for c in NOTE_COLORS[inst]]
-        border = merge(C["black"], NOTE_COLORS[inst][1], bright)
+        # on a hurt the whole chart flashes red: notes, lines, border and a red glow at the bottom
+        self._flash = self.pt_lane_flash(inst)
+        try:
+            self._draw_lane(inst, scr, ns, tp, cx, active, bright)
+        finally:
+            self._flash = 0.0
+
+    def _draw_lane(self, inst, scr, ns, tp, cx, active, bright):
+        fc = self.fc
+        cols = [merge(C["black"], fc(c), bright) for c in NOTE_COLORS[inst]]
+        border = merge(C["black"], fc(NOTE_COLORS[inst][1]), bright)
 
         # header: head icon + battle name, at the game's offsets
         icon, name, hoff = HEADER[inst]
+        hurt = self.pt_hurt_frame() if self.pt is not None and inst == self.pt["inst"] else 0
         ok = self.sprites.draw(
-            scr, icon, 0, cx - hoff - 20, BOTTOM_Y - 234, color=merge(C["black"], C["white"], bright)
+            scr, icon, hurt, cx - hoff - 20, BOTTOM_Y - 234, color=merge(C["black"], C["white"], bright)
         )
         if not self.sprites.draw(scr, name, 0, cx - hoff + 20, BOTTOM_Y - 228, color=border):
             self.text(cx - hoff + 20, BOTTOM_Y - 230, WHO[inst].upper(), border)
@@ -362,12 +435,12 @@ class StageMixin:
 
         top, bot = BOTTOM_Y - 200, BOTTOM_Y + 50
         lane = pygame.Surface((81, bot - top + 1), pygame.SRCALPHA)
-        lane.fill((0, 0, 0, 191))
+        lane.fill((0, 0, 0, 232))  # darker than the game's 0.75 so the faint combo reads
         scr.blit(lane, (cx - 40, top))
         clip = scr.get_clip()
         scr.set_clip(pygame.Rect(cx - 40, top, 81, bot - top + 1))
 
-        gray = merge(C["black"], C["gray"], bright)
+        gray = merge(C["black"], fc(C["gray"]), bright)
         for t, is_bar, _ in self.tempo.lines(
             max(0.0, tp - (bot - BOTTOM_Y) / ns), tp + (BOTTOM_Y - top) / ns
         ):
@@ -376,12 +449,21 @@ class StageMixin:
                 pygame.draw.rect(scr, gray, (cx - 40, y - 1, 81, 3))
             else:
                 pygame.draw.line(scr, gray, (cx - 40, y), (cx + 40, y))
+        if self._flash > 0:  # black at the top to red at the bottom, added
+            glow = pygame.Surface((81, bot - top + 1))
+            h = glow.get_height()
+            for yy in range(h):
+                glow.fill(merge(C["black"], C["red"], self._flash * yy / (h - 1)), (0, yy, 81, 1))
+            scr.blit(glow, (cx - 40, top), special_flags=pygame.BLEND_RGB_ADD)
+        if self.pt is not None:
+            self.draw_lane_combo(inst, cx)
 
         # hit zone, like the game: buttons for Kris and Susie, orange bar for Ralsei
         if inst == 0:
             held_btn = self.held_left(0)
             for side in (0, 1):
                 # while its long note is held down, the button's outline turns black
+                # Kris's buttons keep their colour on a hurt (the game resets _whiteness to white)
                 tint = C["black"] if held_btn[side] is not None else merge(C["black"], C["white"], bright)
                 if not self.sprites.draw(
                     scr, "spr_rhythmgame_button", side, cx - 20 + side * 40, BOTTOM_Y, color=tint
@@ -395,7 +477,7 @@ class StageMixin:
                     pygame.draw.rect(scr, cols[side], (cx - 39 + side * 40, BOTTOM_Y - 6, 38, 13), 1)
         else:
             pygame.draw.rect(scr, C["black"], (cx - 40, BOTTOM_Y - 2, 81, 5))
-            pygame.draw.rect(scr, merge(C["black"], C["orange"], bright), (cx - 40, BOTTOM_Y - 1, 81, 3))
+            pygame.draw.rect(scr, merge(C["black"], fc(C["orange"]), bright), (cx - 40, BOTTOM_Y - 1, 81, 3))
 
         self.draw_hit_beams(inst, cx, bright)
 
@@ -414,6 +496,42 @@ class StageMixin:
                     y = round(BOTTOM_Y - (t - tp) * ns)
                     self.text(cx - 75, y - 8, bar_no, C["gray"], "center")
                     self.text(cx + 75, y - 8, fmt_num(t), C["gray"], "center")
+
+    def lane_combo(self, inst):
+        """Playtest combo of a lane: yours for Kris; Susie and Ralsei never miss, so theirs
+        is every note they've played so far."""
+        if self.pt is None:
+            return 0
+        if inst == self.pt["inst"]:
+            return self.pt["combo"]
+        return self.max_combo_at(self.trackpos, inst)
+
+    def _faded_text(self, s, xs, ys, top, bottom):
+        """draw_text_transformed_color at alpha 0.25: stretched, top colour to bottom colour."""
+        cache = self.__dict__.setdefault("_combo_cache", {})
+        key = (s, xs, ys)
+        if key not in cache:
+            src = self.font.render(s, False, C["white"]).convert_alpha()
+            w, h = src.get_size()
+            img = pygame.transform.scale(src, (round(w * xs), round(h * ys)))
+            grad = pygame.Surface(img.get_size(), pygame.SRCALPHA)
+            gh = img.get_height()
+            for yy in range(gh):
+                grad.fill(merge(top, bottom, yy / max(1, gh - 1)) + (64,), (0, yy, img.get_width(), 1))
+            img.blit(grad, (0, 0), special_flags=pygame.BLEND_RGBA_MULT)
+            cache[key] = img
+        return cache[key]
+
+    def draw_lane_combo(self, inst, cx):
+        """scr_rhythmgame_draw_combo: the big faint combo number and COMBO behind the notes."""
+        combo = self.lane_combo(inst)
+        if combo <= 0:
+            return
+        s = "BIG" if combo > 999 else str(combo)
+        num = self._faded_text(s, 3.5 if combo >= 100 else 5, 5, (102, 102, 102), (187, 187, 187))
+        self.screen.blit(num, (cx + 2 - num.get_width() // 2, BOTTOM_Y - 121))
+        word = self._faded_text("COMBO", 2, 2, (187, 187, 187), (221, 221, 221))
+        self.screen.blit(word, (cx + 2 - word.get_width() // 2, BOTTOM_Y - 60))
 
     def _beam(self, frame, x, xs, ys, col, alpha=255):
         """spr_whitegradientdown_rhythm (origin bottom-centre) stretched like draw_sprite_ext."""
@@ -484,7 +602,7 @@ class StageMixin:
         """Hit beams as scr_rhythmgame_draw does them: a gold gradient with a white core,
         width shrinking with the hit timer (eased), kept up while a note is held."""
         gold = merge(C["black"], (255, 237, 114), bright)
-        white = merge(C["black"], C["white"], bright)
+        white = merge(C["black"], self.fc(C["white"]), bright)
         tm = self.hit_timers[inst]
         if inst == 2 and getattr(self, "ralsei_clap", False) and self.held_left(2) == [None, None, None]:
             # clap note: white bar, full-lane gold glow, big note afterimage
@@ -548,7 +666,7 @@ class StageMixin:
             ease = min(1.0, tm[i] / 5)
             col = merge(white, gold if self.hit_cool[inst][i] else white, 1 - ease)
             if held_now[i] is not None:
-                self._button_glow(x, 1.0, merge(C["black"], C["yellow"], bright), 255)
+                self._button_glow(x, 1.0, merge(C["black"], self.fc(C["yellow"]), bright), 255)
             self._button_glow(x, 1 + 0.18 * (1 - beam), col, int(255 * ease))
             if self.hit_cool[inst][i]:
                 self._beam(1, x, beam, 1, gold)
@@ -562,24 +680,11 @@ class StageMixin:
                 self.screen.blit(g, (x - 19, BOTTOM_Y - 7))
 
     def draw_clap(self, y, col):
-        """Ralsei's clap note (spr_rhythmgame_note_big) without its black outline."""
-        key = ("clap", tuple(col[:3]))
-        cache = self.__dict__.setdefault("_clap_cache", {})
-        surf = cache.get(key)
-        if surf is None and self.sprites.has("spr_rhythmgame_note_big"):
-            base = self.sprites.get("spr_rhythmgame_note_big", 0).copy()
-            px = pygame.PixelArray(base)
-            px.replace((0, 0, 0, 255), (0, 0, 0, 0))
-            del px
-            base.fill(tuple(col[:3]) + (255,), special_flags=pygame.BLEND_RGBA_MULT)
-            surf = cache[key] = base
-        if surf is None:
+        """Ralsei's clap note: spr_rhythmgame_note_big tinted, keeping its thin black outline
+        (scr_rhythmgame_draw_note_clap)."""
+        if not self.sprites.draw(self.screen, "spr_rhythmgame_note_big", 0, LANE_X[2], y, color=col):
+            pygame.draw.rect(self.screen, C["black"], (LANE_X[2] - 39, int(y) - 3, 79, 6))
             pygame.draw.rect(self.screen, col, (LANE_X[2] - 38, int(y) - 2, 77, 4))
-            return
-        ox, oy = self.sprites.origin(
-            "spr_rhythmgame_note_big", self.sprites.frames("spr_rhythmgame_note_big")[0]
-        )
-        self.screen.blit(surf, (round(LANE_X[2] - ox), round(y - oy)))
 
     def draw_note(self, x, y, typ, col, inst):
         scr = self.screen
@@ -597,7 +702,7 @@ class StageMixin:
         h = max(1, int(round(bot - top)))
         if held:
             for i in range(h):  # rows top .. bot-1, same rows as the plain fill below
-                c = merge(C["yellow"], C["orange"], min(1.0, i / 40))
+                c = merge(self.fc(C["yellow"]), self.fc(C["orange"]), min(1.0, i / 40))
                 pygame.draw.line(self.screen, c, (x - 3, bot - 1 - i), (x + 3, bot - 1 - i))
         else:
             pygame.draw.rect(self.screen, col, (x - 3, top, 7, h))
@@ -610,7 +715,7 @@ class StageMixin:
             self.draw_note(x, y, typ, col, inst)
             self._tail_fill(x, yend, y, col, held)
             if not self.sprites.draw(
-                scr, "spr_rhythmgame_heldnote", 0, x, yend, C["orange"] if held else col
+                scr, "spr_rhythmgame_heldnote", 0, x, yend, self.fc(C["orange"]) if held else col
             ):
                 pygame.draw.rect(scr, col, (x - 10, yend - 3, 21, 7))
             return
@@ -643,16 +748,16 @@ class StageMixin:
                 if st == "hit" and not (end > tp and t <= tp):
                     continue
                 if st == "held" or (st == "hit" and end > tp):
-                    held, y, col = True, BOTTOM_Y, C["yellow"]
+                    held, y, col = True, BOTTOM_Y, self.fc(C["yellow"])
                 elif st in ("miss", "broken"):
-                    col = C["gray"]
+                    col = self.fc(C["gray"])
                     if st == "broken":
                         y = min(y, BOTTOM_Y)
                 elif st == "skip" and t <= tp:
                     continue
                 if anim > 0:
-                    pygame.draw.circle(scr, C["yellow"], (x - 15, round(y)), 3)
-                    pygame.draw.circle(scr, C["yellow"], (x + 15, round(y)), 3)
+                    pygame.draw.circle(scr, self.fc(C["yellow"]), (x - 15, round(y)), 3)
+                    pygame.draw.circle(scr, self.fc(C["yellow"]), (x + 15, round(y)), 3)
                 if inst == 2 and end <= 0:
                     self.draw_clap(y, col)
                 elif end > 0:
@@ -667,26 +772,26 @@ class StageMixin:
                     if playing or auto:
                         held = True
                         y = BOTTOM_Y
-                        col = C["yellow"]
+                        col = self.fc(C["yellow"])
                     elif not auto:
-                        col = C["gray"]
+                        col = self.fc(C["gray"])
                 elif playing:
                     if auto:
                         continue  # hit and gone
                     if t < tp - 0.12:
-                        col = C["gray"]  # missed (autoplay off)
+                        col = self.fc(C["gray"])  # missed (autoplay off)
                 elif not auto and t < tp - 0.12:
-                    col = C["gray"]
+                    col = self.fc(C["gray"])
             if (
                 self.drag
                 and inst == self.instrument
                 and self.drag.get("i") == i
                 and self.drag["mode"] in (1, 2)
             ):
-                col = C["yellow"]
+                col = self.fc(C["yellow"])
             if anim > 0:
-                pygame.draw.circle(scr, C["yellow"], (x - 15, round(y)), 3)
-                pygame.draw.circle(scr, C["yellow"], (x + 15, round(y)), 3)
+                pygame.draw.circle(scr, self.fc(C["yellow"]), (x - 15, round(y)), 3)
+                pygame.draw.circle(scr, self.fc(C["yellow"]), (x + 15, round(y)), 3)
             if inst == 2 and end <= 0:
                 self.draw_clap(y, col)
                 continue
@@ -703,7 +808,11 @@ class StageMixin:
                 os.path.join(getattr(sys, "_MEIPASS", config.app_dir()), "fonts"),
             ):
                 if os.path.isdir(fdir):
-                    fl = [f for f in sorted(os.listdir(fdir)) if f.lower().endswith((".ttf", ".otf"))]
+                    fl = [
+                        f
+                        for f in sorted(os.listdir(fdir))
+                        if f.lower().endswith((".ttf", ".otf")) and not f.lower().startswith("pressstart")
+                    ]
                     if fl:
                         path = os.path.join(fdir, fl[0])
                         break

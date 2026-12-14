@@ -48,6 +48,7 @@ jobs:
           New-Item -ItemType Directory -Force release | Out-Null
           Copy-Item dist/RhythmChartStudio.exe, README.md, LICENSE release/
           Copy-Item fonts/FONT_LICENSE.txt release/
+          Copy-Item fonts/PRESSSTART2P_OFL.txt release/
           Compress-Archive -Path release/* -DestinationPath RhythmChartStudio.zip -Force
 
       - uses: actions/upload-artifact@v4

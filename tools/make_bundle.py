@@ -3,7 +3,7 @@
     python tools/make_bundle.py [SPRITES_DIR [SFX_DIR]]
 
 SPRITES_DIR  UndertaleModTool "Export All Sprites" folder. Only the sprites the editor draws are copied.
-SFX_DIR      exported sound effects, or chapter5_windows to read the two menu sounds from data.win.
+SFX_DIR      exported sound effects, or chapter5_windows to read the sounds from data.win.
 
 Folders that aren't given are taken from config.json or asked for. The game's rhythm scripts
 aren't part of the bundle any more: they live in rcs/gamecode. The game's music is never bundled,
@@ -22,7 +22,8 @@ OUT = os.path.join(ROOT, "bundle")
 SPRITE_NAMES = re.compile(
     r"^spr_(kris_(guitar|rock)|susie_(drum|rock)|ralsei_(sing|rock)|rhythmgame_|"
     r"whitegradientdown_rhythm|board_(kris|susie|ralsei)_walk_down|head(kris|susie|ralsei)$|"
-    r"bname(kris|susie|ralsei)$|singing_arrow|noellehouse_dess_guitar$|heart$)"
+    r"bname(kris|susie|ralsei)$|singing_arrow|noellehouse_dess_guitar$|heart$|"
+    r"quiz_hud_timer$|dw_tv_starbgtile$)"
 )
 
 
@@ -261,7 +262,10 @@ def main():
         )
     n = copy_tree_filtered(sprites, os.path.join(OUT, "sprites"), lambda f: bool(SPRITE_NAMES.match(f)))
     print(f"sprites: {n} sprites")
-    want = {"snd_menumove", "snd_select"}  # the sounds the editor plays (App.SFX)
+    sys.path.insert(0, ROOT)
+    from rcs.app import App
+
+    want = set(App.SFX)  # the sounds the editor plays (menu, playtest, results)
     n = 0
     snd = os.path.join(OUT, "sounds")
     os.makedirs(snd, exist_ok=True)
@@ -277,21 +281,20 @@ def main():
     dw = data_win_in(sfx) or data_win_in(cfg.get("data_win", "")) or data_win_in(cfg.get("game_dir", ""))
     if want and dw:
         try:
-            sys.path.insert(0, ROOT)
-            from rcs.datawin import extract_sounds
+            from rcs.datawin import extract_sounds, sound_ext
 
             for name, data in extract_sounds(dw, sorted(want)).items():
-                with open(os.path.join(snd, name + ".wav"), "wb") as f:
+                with open(os.path.join(snd, name + sound_ext(data)), "wb") as f:
                     f.write(data)
                 want.discard(name)
                 n += 1
             print(f"         (read from {dw})")
         except Exception as e:
             print(f"         couldn't read sounds from {dw}: {e}")
-    print(f"sounds:  {n} menu sounds" + (f" (MISSING: {', '.join(sorted(want))})" if want else ""))
+    print(f"sounds:  {n} sounds" + (f" (MISSING: {', '.join(sorted(want))})" if want else ""))
     if want:
         print(
-            "WARNING: the exe will have no menu sounds until a chapter5_windows folder is picked in it.\n"
+            "WARNING: the exe will be missing some sounds until a chapter5_windows folder is picked in it.\n"
             "         Run again with your SFX folder or chapter5_windows as the 3rd folder to bundle them."
         )
     if make_icon(os.path.join(OUT, "sprites"), os.path.join(OUT, "icon.ico")):

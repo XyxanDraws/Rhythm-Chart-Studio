@@ -121,4 +121,14 @@ def extract_sounds(path, names):
             f.seek(struct.unpack("<I", f.read(4))[0])
             n = struct.unpack("<I", f.read(4))[0]
             out[name] = f.read(n)
+    # streamed sounds (snd_closet_impact and friends) are .ogg files next to data.win
+    for name in want - set(out):
+        p = os.path.join(os.path.dirname(path), name + ".ogg")
+        if os.path.exists(p):
+            with open(p, "rb") as f:
+                out[name] = f.read()
     return out
+
+
+def sound_ext(data):
+    return ".ogg" if data[:4] == b"OggS" else ".wav"

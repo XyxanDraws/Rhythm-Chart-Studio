@@ -27,7 +27,8 @@ If Windows says it protected your PC: More info > Run anyway.
 - 1 / 2 / 3 or click a lane to switch between Susie, Kris and Ralsei.
 - Notes only change while paused. Left click adds, right click deletes, drag moves,
   Shift+drag makes a hold, Ctrl+click is Kris's high note.
-- Space plays. F4 playtests Kris (Z / X): Kris only moves when you press, and all three lanes stay lit.
+- Space plays. F4 playtests Kris (Z / X) like the game: a 3 2 1 countdown, the song from the
+  start, then the results screen. Hold C (or Esc) to quit early.
 - Ctrl+S saves, Ctrl+E exports.
 
 F1 in the editor and the Keys tabs on the right list the rest.
@@ -115,5 +116,5 @@ Crashes get written to `error_log.txt` next to the exe, attach it to the issue.
 ## License
 
 Code is MIT. The font (8bitoperator JVE by nipcen) is CC BY-NC-SA 3.0, see
-`fonts/FONT_LICENSE.txt`. DELTARUNE and the game files in `rcs/gamecode` and `bundle/` belong to Toby Fox and aren't covered by
+`fonts/FONT_LICENSE.txt`. The results screen uses Press Start 2P (SIL OFL 1.1, see `fonts/PRESSSTART2P_OFL.txt`). DELTARUNE and the game files in `rcs/gamecode` and `bundle/` belong to Toby Fox and aren't covered by
 the MIT license.

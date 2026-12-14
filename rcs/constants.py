@@ -95,7 +95,7 @@ TOOLTIPS_GAME = (
     "W/E: Guitar stem off/on",
     "V/B/N: Playback start marker",
     "F3: Normal / Hard chart",
-    "F4: Playtest Kris (Esc to stop)",
+    "F4: Playtest Kris (hold C to stop)",
     "Ctrl+S: Save  U: Save  I: Load",
     "Ctrl+E: Export ERS + NEO",
 )

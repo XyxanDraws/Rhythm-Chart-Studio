@@ -80,7 +80,7 @@ class App(ProjectMixin, EditingMixin, PlaytestMixin, StageMixin, TimelineMixin, 
                 cands += [
                     os.path.join(fdir, f)
                     for f in sorted(os.listdir(fdir))
-                    if f.lower().endswith((".ttf", ".otf"))
+                    if f.lower().endswith((".ttf", ".otf")) and not f.lower().startswith("pressstart")
                 ]
         for p in cands:
             if p and os.path.exists(p):
@@ -177,6 +177,8 @@ class App(ProjectMixin, EditingMixin, PlaytestMixin, StageMixin, TimelineMixin, 
 
     def menu_music(self):
         """The file select music (mus/menu.ogg from the game) loops while on the song menu."""
+        if self.pt is not None:
+            return  # the results screen plays its own music
         want = self.state == "menu" and self.cfg.get("menu_music", True)
         playing = pygame.mixer.music.get_busy()
         if want and not playing and not self._menu_music_failed:
@@ -381,7 +383,7 @@ class App(ProjectMixin, EditingMixin, PlaytestMixin, StageMixin, TimelineMixin, 
             elif k == pygame.K_n and self.rem_pos >= 0:
                 self.seek(self.rem_pos)
             elif k == pygame.K_F4:
-                self.start_playtest()
+                self.ask_playtest()
             elif k == pygame.K_w:
                 self.player.set_stem(False)
                 self.say("Guitar stem off" if self.player.alt else "No separate guitar stem loaded")
@@ -445,6 +447,8 @@ class App(ProjectMixin, EditingMixin, PlaytestMixin, StageMixin, TimelineMixin, 
 
     def update(self, dt):
         self._dt = dt
+        if getattr(self, "fade_in", 0) > 0:
+            self.fade_in = max(0.0, self.fade_in - dt * 1.5)
         if self.state != "editor":
             return
         keys = pygame.key.get_pressed()
@@ -548,6 +552,15 @@ class App(ProjectMixin, EditingMixin, PlaytestMixin, StageMixin, TimelineMixin, 
         if self.state == "editor" and self.pt is not None:
             self.draw_playtest()
             return
+        try:
+            self._draw()
+        finally:
+            if getattr(self, "fade_in", 0) > 0:
+                black = pygame.Surface(self.screen.get_size())
+                black.set_alpha(int(255 * self.fade_in))
+                self.screen.blit(black, (0, 0))
+
+    def _draw(self):
         if self.state == "menu":
             self.draw_menu()
         else:
@@ -579,7 +592,10 @@ class App(ProjectMixin, EditingMixin, PlaytestMixin, StageMixin, TimelineMixin, 
                 sel = (i + top) == self.menu_sel
                 col = C["yellow"] if sel else C["white"]
                 if sel:
-                    self.text(x - 16, y + i * 16, ">", col)
+                    # the SOUL, 20 px left of the text like the game's track select
+                    hy = y + i * 16
+                    if not self.sprites.draw(page, "spr_heart", 0, x - 20, hy):
+                        pygame.draw.polygon(page, C["red"], [(x - 16, hy + 4), (x - 8, hy + 8), (x - 16, hy + 12)])
                 self.text(x, y + i * 16, t, col)
             if top > 0:
                 self.text(MW // 2, y - 14, "...", C["gray"], "center")
@@ -613,7 +629,25 @@ class App(ProjectMixin, EditingMixin, PlaytestMixin, StageMixin, TimelineMixin, 
             self.screen = real
         real.blit(pygame.transform.scale(page, (W, H)), (0, 0))
 
-    SFX = ("snd_menumove", "snd_select")
+    SFX = (
+        "snd_menumove",
+        "snd_select",
+        # playtest: hurt, countdown and the results screen
+        "snd_hurt1",
+        "snd_orchhit",
+        "snd_bell",
+        "snd_impact",
+        "snd_closet_impact",
+        "snd_punchmed",
+        "snd_bump",
+        "snd_drumroll",
+        "snd_board_text_main_end",
+        "snd_splat",
+        "snd_coin",
+        "snd_applause_single",
+        "snd_crowd_cheer_single",
+        "snd_explosion_mmx",
+    )
 
     def load_sfx(self):
         """Menu sounds: bundle/sounds, else sounds/ next to the program, else read from data.win
@@ -628,12 +662,12 @@ class App(ProjectMixin, EditingMixin, PlaytestMixin, StageMixin, TimelineMixin, 
         p = self.cfg.get("data_win")
         if missing and p and os.path.exists(p):
             try:
-                from .datawin import extract_sounds
+                from .datawin import extract_sounds, sound_ext
 
                 cache = os.path.join(config.app_dir(), "sounds")
                 os.makedirs(cache, exist_ok=True)
                 for name, data in extract_sounds(p, missing).items():
-                    with open(os.path.join(cache, name + ".wav"), "wb") as f:
+                    with open(os.path.join(cache, name + sound_ext(data)), "wb") as f:
                         f.write(data)
                 if cache not in dirs:
                     dirs.append(cache)
@@ -649,13 +683,49 @@ class App(ProjectMixin, EditingMixin, PlaytestMixin, StageMixin, TimelineMixin, 
                         pass
                     break
 
-    def play_sfx(self, name):
+    def play_sfx(self, name, volume=1.0, pitch=1.0, restart=False):
+        """snd_play_x: a sound effect at a volume and pitch (pitch resamples it, like GameMaker)."""
+        s = getattr(self, "sfx", {}).get(name)
+        if s is None:
+            return
+        try:
+            if pitch != 1.0:
+                key = (name, round(pitch, 4))
+                cache = self.__dict__.setdefault("_pitched", {})
+                if key not in cache:
+                    import numpy as np
+
+                    a = pygame.sndarray.array(s)
+                    idx = np.arange(0, len(a), pitch).astype(int)
+                    cache[key] = pygame.sndarray.make_sound(np.ascontiguousarray(a[idx]))
+                s = cache[key]
+            if restart:
+                s.stop()
+            ch = s.play()
+            if ch is not None:
+                ch.set_volume(volume)
+        except Exception:
+            pass
+
+    def stop_sfx(self, name):
         s = getattr(self, "sfx", {}).get(name)
         if s is not None:
-            try:
-                s.play()
-            except Exception:
-                pass
+            s.stop()
+
+    def play_music(self, filename, volume=1.0):
+        """A looping track from the game's mus folder (the results screen's music)."""
+        try:
+            pygame.mixer.music.load(os.path.join(self.cfg.get("mus_dir") or "", filename))
+            pygame.mixer.music.set_volume(volume)
+            pygame.mixer.music.play(-1)
+        except (pygame.error, OSError):
+            pass
+
+    def stop_music(self):
+        try:
+            pygame.mixer.music.stop()
+        except pygame.error:
+            pass
 
     def set_window_icon(self):
         """Window icon: Dess's guitar from your Sprites folder (the game's art isn't shipped with the tool)."""
@@ -669,6 +739,9 @@ class App(ProjectMixin, EditingMixin, PlaytestMixin, StageMixin, TimelineMixin, 
         if self.cfg.get("stage_bg", True):
             self.sprites.draw(scr, "spr_rhythmgame_bg", 1, 0, 100)
             self.draw_spotlights()
+        self.draw_miss_glow()
+        if self.cfg.get("stage_bg", True):
+            self.draw_side_spotlights()
         self.draw_performers()
         if self.pt is None:
             self.draw_tempo_gutter()
@@ -676,6 +749,7 @@ class App(ProjectMixin, EditingMixin, PlaytestMixin, StageMixin, TimelineMixin, 
             self.draw_lane(inst)
         self.draw_score_bar()
         if self.pt is not None:
+            self.draw_miss_spots()
             self.draw_lyric_line()
             return
         self.draw_event_markers()

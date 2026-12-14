@@ -372,8 +372,23 @@ def playtest():
     key(pg.K_1)  # even from Susie's chart, you play Kris
     app.seek(1.0)
     frame()
+    D.push(False)
+    key(pg.K_F4)
+    check(app.pt is None, "F4 asks first; No stays in the editor")
+    sounds = []
+    real_sfx = app.play_sfx
+    app.play_sfx = lambda name, *a, **k: (sounds.append(name), real_sfx(name, *a, **k))
+    D.push(True)
     key(pg.K_F4)
     check(app.pt is not None and app.pt["inst"] == 0, "F4 playtests Kris")
+    check(app.pt["phase"] == "countdown" and not app.player.playing, "the countdown comes first")
+    frame(2)
+    app.draw()
+    check(app.screen.get_at((5, 5))[:3] == (0, 0, 0), "the countdown screen is black")
+    frame(239)
+    check(sounds.count("snd_orchhit") == 3 and sounds.count("snd_bell") == 1, f"3 2 1 then a bell ({sounds})")
+    check(app.pt["phase"] == "play" and app.player.playing, "then the song plays")
+    check(app.trackpos < 0.5, "from the start of the song")
     notes = app.charts[0].notes
     acts = []
     for n in notes:
@@ -386,8 +401,55 @@ def playtest():
         key(k, up=bool(up))
     c = app.pt["counts"]
     check(c["PERFECT"] == len(notes), f"all notes perfect ({c})")
+    check(app.lane_combo(0) == len(notes), "Kris's lane shows your combo")
+    check("snd_hurt1" not in sounds, "no hurt sound without a miss")
+    # misses: the combo always resets, the hurt sound only once per 2 seconds
+    app.pt["combo"] = 5
+    app.pt_judge("MISS", 0)
+    app.pt_judge("MISS", 0)
+    check(sounds.count("snd_hurt1") == 1, "two quick misses make one hurt sound")
+    check(app.pt["combo"] == 0 and app.pt["miss_timer"] == 10, "a miss resets the combo and glows red")
+    frame()
+    check(app.pt_hurt_frame() == 5, "Kris's icon shows he's hurt")
+    check(app.pt_lane_flash(0) == 1.0 and app.pt_lane_flash(1) == 0, "Kris's chart flashes red")
+    frame(26)
+    check(app.pt_lane_flash(0) == 0, "and the flash fades after a few frames")
+    check(app.spotlight_col(0, 6000, 0) != app.spotlight_col(0, 12000, 20), "side spotlights follow the crowd")
+    frame(100)
+    app.pt_judge("MISS", 0)
+    check(sounds.count("snd_hurt1") == 2, "after 2 seconds a miss hurts again")
+    # the end of the song shows the results
+    app.player.pause()
+    app.seek(app.track_length)
+    frame()
+    check(app.pt["phase"] == "results", "the song's end shows the results")
+    res = app.pt["screen"]
+    check(res.gold == len(notes) and res.missed == 3, f"results count the notes ({res.gold} gold, {res.missed} missed)")
+    for _ in range(600):
+        HELD.add(pg.K_c)  # holding C hurries it along like the game
+        frame()
+        if res.gradecon >= 2 and res.music:
+            break
+    HELD.discard(pg.K_c)
+    check(res.gradecon >= 2 and res.grade, f"the rank shows ({res.grade})")
+    check("snd_drumroll" in sounds and "snd_punchmed" in sounds, "with the drumroll")
+    app.draw()
+    key(pg.K_z)
+    frame(2)
+    check(app.pt is not None and app.pt["screen"].leaving, "any button fades to black")
+    frame(45)
+    check(app.pt is None and "Playtest" in app.message, "then goes back to the editor")
+    check("snd_explosion_mmx" in sounds, "with the game's exit sound")
+    # holding C quits
+    app.start_playtest(countdown=False)
+    HELD.add(pg.K_c)
+    frame(40)
+    HELD.discard(pg.K_c)
+    check(app.pt is None, "holding C quits the playtest")
+    app.start_playtest()
     key(pg.K_ESCAPE)
-    check(app.pt is None and "Playtest" in app.message, "Esc leaves playtest with a summary")
+    check(app.pt is None, "Esc leaves too")
+    app.play_sfx = real_sfx
 
 
 step("Playtest", playtest)
@@ -783,7 +845,7 @@ def notespeed():
     # in playtest Kris only moves when you press, and every lane is lit
     first = app.charts[0].notes[0]
     app.seek(first[0] + 0.01)
-    app.start_playtest()
+    app.start_playtest(countdown=False)
     app.trackpos = first[0] + 0.01
     check(app.performer_pose(0)[0] == "spr_kris_guitar_ready", "playtest: no press, Kris stays ready")
     app.pt_press(first[1])
