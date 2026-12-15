@@ -1,6 +1,8 @@
 """F4 playtest, run like the game's own: a 3 2 1 countdown, the song from the start with Kris
 in your hands, and the CONCERT RESULTS screen at the end."""
 
+import time
+
 import pygame
 
 from .constants import C, GAME_H, GAME_W, H, PT_KEYS, PT_WINDOWS, W
@@ -84,6 +86,8 @@ class PlaytestMixin:
             self.player.pause()
         c = pt["counts"]
         notes = [n for n in self.charts[pt["inst"]].notes if n[1] != 2]
+        pt["end_pos"] = self.trackpos
+        pt["end_t0"] = time.perf_counter()
         pt["phase"] = "results"
         pt["screen"] = Results(
             self,

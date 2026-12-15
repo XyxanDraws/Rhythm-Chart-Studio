@@ -423,6 +423,10 @@ def playtest():
     app.seek(app.track_length)
     frame()
     check(app.pt["phase"] == "results", "the song's end shows the results")
+    t0 = app.trackpos
+    time.sleep(0.05)
+    frame()
+    check(app.trackpos > t0, "the stage keeps moving behind the results board")
     res = app.pt["screen"]
     check(res.gold == len(notes) and res.missed == 3, f"results count the notes ({res.gold} gold, {res.missed} missed)")
     for _ in range(600):

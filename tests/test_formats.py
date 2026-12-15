@@ -140,3 +140,11 @@ def test_note_speed_is_saved(tmp_path):
     n["song"]["notespeed"] = 95
     formats.write_neo(str(tmp_path / "out.neo"), n["song"], n["charts"])
     assert formats.read_neo(str(tmp_path / "out.neo"))["song"]["notespeed"] == 95
+
+
+def test_guitar_only_track_plays_layered():
+    from rcs.project import is_layered
+
+    assert is_layered({"track2": "ch3_tvtime_guitar.ogg"}, "x")
+    assert not is_layered({"track2": "rhythm_knockdown_combined.ogg"}, "x")
+    assert is_layered({"track2": "song.ogg", "layered": True}, "x")

@@ -155,9 +155,14 @@ class Results:
         """One game frame. z: Z pressed this frame, c: C held, anykey: any button pressed."""
         app = self.app
         if self.leaving:
+            # the board keeps scrolling while it fades out
             self.leaving += 1
             if self.leaving > FADE_FRAMES:
                 self.finished = True
+            self.star += 0.5
+            self.siner += 0.3
+            self.bg_speed -= 3
+            self.bg_speed_y += 3
             return
         for d in list(self.delays):
             d[0] -= 1

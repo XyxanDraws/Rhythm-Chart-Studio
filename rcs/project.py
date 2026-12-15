@@ -17,6 +17,16 @@ from .timing import TempoMap
 from .util import fmt_num, is_hidden_song, slug
 
 
+def is_layered(info, main):
+    """True when the song's guitar track is only the guitar (TV Time's ch3_tvtime_guitar.ogg),
+    so it has to play on top of the other track instead of replacing it. A song can set
+    "layered" itself; otherwise a track2 named *_guitar.ogg is taken as guitar only."""
+    if "layered" in info:
+        return bool(info["layered"])
+    name = os.path.basename((info.get("track2") or main or "").replace("\\", "/")).lower()
+    return name.endswith("_guitar.ogg")
+
+
 class ProjectMixin:
     # chart_sets[0] is Normal, [1] is Hard; each maps instrument -> Chart
     chart_sets = None
@@ -310,6 +320,7 @@ class ProjectMixin:
             return False
         try:
             self.player.load(main, alt if alt and os.path.exists(alt) else None)
+            self.player.layered = is_layered(self.info, main)
         except pygame.error as e:
             self.say(f"Audio failed to load: {e}")
             return False

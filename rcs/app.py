@@ -245,6 +245,13 @@ class App(ProjectMixin, EditingMixin, PlaytestMixin, StageMixin, TimelineMixin, 
                 elif self.menu_sel == len(self.menu_items) + 2:
                     self.request_quit()
                 else:
+                    # fade the file select music out while the select sound plays, then load:
+                    # loading while either plays makes them stutter
+                    try:
+                        pygame.mixer.music.fadeout(250)
+                    except pygame.error:
+                        pass
+                    self.let_sfx_play("snd_select", at_least=0.27)
                     self.open_song(self.menu_items[self.menu_sel])
             elif k == pygame.K_F2:
                 self.setup_folders()
@@ -493,6 +500,9 @@ class App(ProjectMixin, EditingMixin, PlaytestMixin, StageMixin, TimelineMixin, 
                 f = (460 - my) / 440
                 self.trackpos = max(0.0, min(self.track_length, f * self.track_length))
                 self.player.pos = self.trackpos
+        elif self.pt is not None and self.pt["phase"] == "results":
+            # the song is over but the stage keeps moving behind the results board
+            self.trackpos = self.pt["end_pos"] + (time.perf_counter() - self.pt["end_t0"])
         elif self.player.playing:
             self.trackpos = self.player.position() - self.offset()
         else:
@@ -746,6 +756,17 @@ class App(ProjectMixin, EditingMixin, PlaytestMixin, StageMixin, TimelineMixin, 
                 ch.set_volume(volume)
         except Exception:
             pass
+
+    def let_sfx_play(self, name, at_least=0.0):
+        """Keep drawing until a short sound has played, so loading a song right after
+        doesn't make it stutter."""
+        s = getattr(self, "sfx", {}).get(name)
+        end = time.perf_counter() + max(at_least, min(s.get_length(), 0.5) if s is not None else 0)
+        while time.perf_counter() < end:
+            pygame.event.pump()
+            self.draw()
+            self.present()
+            self.clock.tick(60)
 
     def stop_sfx(self, name):
         s = getattr(self, "sfx", {}).get(name)

@@ -43,6 +43,9 @@ class Player:
         self._ch = []
         self.volume = 1.0
         self.loop = True  # at the end, jump back to 0 and keep playing
+        # layered: main is only the guitar and alt is the rest, so both always play together
+        # (TV Time). Otherwise main is the full mix and alt the mix without guitar.
+        self.layered = False
         self._pending = False  # counting in (negative time) before the audio starts
 
     @property
@@ -143,7 +146,10 @@ class Player:
     def _apply_volume(self):
         if not self._ch:
             return
-        if self.alt and len(self._ch) > 1:
+        if self.alt and len(self._ch) > 1 and self.layered:
+            self._ch[0].set_volume(self.volume if self.stem_on else 0)
+            self._ch[1].set_volume(self.volume)
+        elif self.alt and len(self._ch) > 1:
             self._ch[0].set_volume(self.volume if self.stem_on else 0)
             self._ch[1].set_volume(0 if self.stem_on else self.volume)
         else:

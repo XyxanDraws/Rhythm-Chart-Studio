@@ -73,6 +73,10 @@ class StageMixin:
         """Latest previewable event values for a performer at the current time."""
         st = {}
         tp = self.trackpos
+        if self.pt is not None and "end_pos" in self.pt:
+            # after a playtest's last note the clock keeps running for the stage, but events
+            # sitting on the song's very end (TV Time's fast ending claps) don't fire
+            tp = min(tp, self.pt["end_pos"] - 0.1)
         for e in self.events:
             if e["t"] > tp + 1e-6:
                 break
