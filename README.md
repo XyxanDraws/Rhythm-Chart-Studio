@@ -24,6 +24,11 @@ If Windows says it protected your PC: More info > Run anyway.
 From v1.4.1 on, it updates itself: when a new release is out, the song menu asks to download it
 and restarts into the new version. U on the song menu turns the check off.
 
+### WARNING!
+If you download ***`v1.4.1`*** - which does have the automatic updater - it will say that a **TEMPORARY**
+file cannot be found, it's a minor bug that has been patched and it will still update to the
+newest Github release!
+
 ## Charting
 
 - New song: "+ NEW CHART from a song file" on the menu. Use an .ogg, both mods need one.
