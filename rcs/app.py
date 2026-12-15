@@ -26,7 +26,9 @@ from .constants import (
 from .sprites import Sprites
 from .timing import round_to_beat
 from .ui import InAppDialogs, draw_text_box, edit_key, insert_text
+from .updater import Updater
 from .util import merge
+from .version import VERSION
 from .editing import EditingMixin
 from .panel import PanelMixin
 from .playtest import PlaytestMixin
@@ -59,6 +61,9 @@ class App(ProjectMixin, EditingMixin, PlaytestMixin, StageMixin, TimelineMixin, 
         self.load_sfx()
         self.state = "menu"
         self.quitting = False
+        self.updater = Updater()
+        if self.cfg.get("check_updates", True):
+            self.updater.check()
         self._menu_music_failed = False
         self.menu_sel = 0
         self.instrument = 0
@@ -175,6 +180,29 @@ class App(ProjectMixin, EditingMixin, PlaytestMixin, StageMixin, TimelineMixin, 
         if self.dialogs.yes_no("Quit", msg):
             self.quitting = True
 
+    def update_check(self):
+        """A newer release was found: ask on the song menu, download, then restart into it."""
+        up = self.updater
+        if self.state != "menu" or self.pt is not None:
+            return
+        if up.latest and not up.asked and up.progress is None and not up.done:
+            up.asked = True
+            msg = f"Version {up.latest.lstrip('v')} is out (you have {VERSION}).\n\nDownload it and restart now?"
+            if self.any_dirty():
+                msg += "\n\nUnsaved changes will be lost."
+            if self.dialogs.yes_no("Update", msg):
+                up.download()
+        elif up.error:
+            self.say(f"Update failed: {up.error}")
+            up.error = None
+        elif up.done:
+            up.done = False
+            try:
+                up.apply()
+                self.quitting = True
+            except OSError as e:
+                self.say(f"Update failed: {e}")
+
     def menu_music(self):
         """The file select music (mus/menu.ogg from the game) loops while on the song menu."""
         if self.pt is not None:
@@ -226,6 +254,12 @@ class App(ProjectMixin, EditingMixin, PlaytestMixin, StageMixin, TimelineMixin, 
             elif k == pygame.K_m:
                 self.cfg["menu_music"] = not self.cfg.get("menu_music", True)
                 self.cfg.save()
+            elif k == pygame.K_u:
+                on = not self.cfg.get("check_updates", True)
+                self.cfg["check_updates"] = on
+                self.cfg.save()
+                if on:
+                    self.updater.check()
         elif e.type == pygame.MOUSEWHEEL:
             self.menu_sel = (self.menu_sel - e.y) % n
             self.play_sfx("snd_menumove")
@@ -619,12 +653,18 @@ class App(ProjectMixin, EditingMixin, PlaytestMixin, StageMixin, TimelineMixin, 
                 self.text(cx + dx, cy, label, col, "center")
             hint = [
                 "Up/Down: Song   Left/Right: Who   Z/Enter: Open",
-                ("F2: Game folder" if self.is_bundled() else "F2: Set folders") + "   M: Music   Esc: Quit",
+                ("F2: Game folder" if self.is_bundled() else "F2: Set folders")
+                + "   M: Music   U: Updates "
+                + ("on" if self.cfg.get("check_updates", True) else "off")
+                + "   Esc: Quit",
             ]
             for i, t in enumerate(hint):
                 self.text(MW // 2, 286 + i * 18, t, C["gray"], "center")
             if not self.cfg.get("game_dir"):
                 self.text(MW // 2, 326, "Pick your chapter5_windows folder: press F2", C["red"], "center")
+            elif self.updater.progress is not None:
+                self.text(MW // 2, 326, f"Downloading update... {int(self.updater.progress * 100)}%", C["yellow"], "center")
+            self.text(MW - 4, MH - 14, "v" + VERSION if VERSION != "dev" else "dev build", C["gray"], "right")
         finally:
             self.screen = real
         real.blit(pygame.transform.scale(page, (W, H)), (0, 0))
@@ -983,6 +1023,7 @@ class App(ProjectMixin, EditingMixin, PlaytestMixin, StageMixin, TimelineMixin, 
                     self.handle_menu_event(e)
                 else:
                     self.handle_editor_event(e)
+            self.update_check()
             if self.quitting:
                 running = False
             self.update(dt)

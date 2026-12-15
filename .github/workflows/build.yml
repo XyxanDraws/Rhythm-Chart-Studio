@@ -32,6 +32,13 @@ jobs:
             Write-Warning "No bundle/ in the repo: this exe will ask for exported game folders"
           }
 
+      - name: Stamp version
+        if: github.ref_type == 'tag'
+        shell: pwsh
+        run: |
+          $v = "${{ github.ref_name }}".TrimStart("v")
+          Set-Content rcs/version.py "VERSION = `"$v`""
+
       - name: Build exe
         shell: pwsh
         run: |
@@ -60,5 +67,7 @@ jobs:
         if: github.ref_type == 'tag'
         uses: softprops/action-gh-release@v2
         with:
-          files: RhythmChartStudio.zip
+          files: |
+            RhythmChartStudio.zip
+            dist/RhythmChartStudio.exe
           generate_release_notes: true
