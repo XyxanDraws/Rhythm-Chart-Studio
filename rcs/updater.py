@@ -47,6 +47,15 @@ def _get(url, timeout):
     return urllib.request.urlopen(req, timeout=timeout)
 
 
+def clean_env():
+    """This exe's environment without PyInstaller's own variables. The new exe is started
+    from here, and if it inherits them it thinks it is part of this (closed) exe and looks
+    for its deleted _MEI folder: "Failed to load Python DLL"."""
+    env = {k: v for k, v in os.environ.items() if not k.upper().startswith(("_PYI", "_MEIPASS"))}
+    env["PYINSTALLER_RESET_ENVIRONMENT"] = "1"
+    return env
+
+
 class Updater:
     def __init__(self):
         self.latest = None  # tag of a newer release, once found
@@ -135,4 +144,4 @@ class Updater:
                 'del "%~f0"\r\n'
             )
         flags = 0x08000000  # CREATE_NO_WINDOW
-        subprocess.Popen(["cmd", "/c", script], creationflags=flags, close_fds=True)
+        subprocess.Popen(["cmd", "/c", script], creationflags=flags, close_fds=True, env=clean_env())

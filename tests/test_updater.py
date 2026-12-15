@@ -46,3 +46,11 @@ def test_download_checks_the_file(tmp_path, monkeypatch):
 
 def test_repo():
     assert updater.REPO.endswith("/Rhythm-Chart-Studio")
+
+
+def test_restart_gets_a_clean_environment(monkeypatch):
+    monkeypatch.setenv("_PYI_APPLICATION_HOME_DIR", r"C:\Temp\_MEI123")
+    monkeypatch.setenv("_MEIPASS2", r"C:\Temp\_MEI123")
+    env = updater.clean_env()
+    assert "_PYI_APPLICATION_HOME_DIR" not in env and "_MEIPASS2" not in env
+    assert env["PYINSTALLER_RESET_ENVIRONMENT"] == "1"
