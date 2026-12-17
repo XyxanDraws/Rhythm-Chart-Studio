@@ -78,6 +78,9 @@ class FakeDialogs:
     def form(self, title, fields, preview=None, note=""):
         out = {}
         for f in fields:
+            if f.key == "t":  # the time box keeps its value unless a test types one
+                out["t"] = f.value
+                continue
             v = self._next("form", title, f.label)
             if v is None:
                 return None
@@ -90,6 +93,10 @@ class FakeDialogs:
         return out
 
     def yes_no(self, title, msg):
+        if title == "Already imported?" and not (self.q and isinstance(self.q[0], bool)):
+            self.log.append(("yes_no", title, str(msg)[:60]))
+            self.dupes = getattr(self, "dupes", 0) + 1
+            return True  # tests re-import their own exports on purpose
         return self._next("yes_no", title, msg)
 
     def info(self, title, msg):
@@ -979,6 +986,47 @@ def hard_mode():
 
 
 step("Hard mode and optional files", hard_mode)
+
+
+def dupes_and_delete():
+    if app.state == "editor":
+        key(pg.K_ESCAPE)
+    d = os.path.join(WORK, "info_only")
+    if os.path.isdir(d):
+        before = list(app.menu_items)
+        D.push(False)
+        app.import_mod_folder(d)
+        frame()
+        check(app.state == "menu" and app.menu_items == before, "importing the same chart again asks first; No skips it")
+    sid = 90 if 90 in app.menu_items else app.menu_items[-1]
+    app.menu_sel = app.menu_items.index(sid)
+    D.push(False)
+    key(pg.K_DELETE)
+    check(sid in app.menu_items, "Delete asks first; No keeps the song")
+    D.push(True)
+    key(pg.K_DELETE)
+    check(sid not in app.menu_items, "Delete removes an imported song from the list")
+    check(not any(n.startswith(f"{sid:02d}_") for n in os.listdir(app.cfg["output_dir"])), "its files are gone")
+    # double-clicking a lyric edits that lyric, even though the first click scrolls the timeline
+    app.menu_sel = 0
+    key(pg.K_RETURN)
+    app.lyrics[:] = [[2.0, "A", ""], [6.0, "B", ""]]
+    app.lyrics_changed()
+    app.seek(10.0)
+    frame()
+    ly, lh = K.TL_ROWS["lyric"]
+    D.push("A2", "")
+    dclick(int(app.tl_x(2.5)), ly + lh // 2)
+    check([x[1] for x in app.lyrics] == ["A2", "B"], f"double-click edits the lyric clicked ({app.lyrics})")
+    app.lyrics[:] = []
+    app.lyrics_changed()
+    D.push(True)  # leave without saving
+    key(pg.K_ESCAPE)
+    if D.q:
+        D.q.clear()
+
+
+step("Duplicates and deleting", dupes_and_delete)
 
 print("\nDialogs asked:", len(D.log))
 print("\n" + ("ALL GOOD" if not FAILS else f"{len(FAILS)} PROBLEM(S):\n - " + "\n - ".join(FAILS)))

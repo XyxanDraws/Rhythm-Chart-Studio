@@ -85,6 +85,11 @@ class TimelineMixin:
             return
         hit = self.tl_item_at(mx, my)
         row = self.tl_row_at(my)
+        if dbl and getattr(self, "_last_hit", None) and button == 1:
+            # the first click seeks, which scrolls the timeline under the mouse: the second
+            # click of a double-click means the item the first one picked
+            hit, row = self._last_hit
+        self._last_hit = (hit, row) if button == 1 else None
         if button == 3:
             if hit and not self.guard_play():
                 self.push_tl()
@@ -158,10 +163,10 @@ class TimelineMixin:
         if self.guard_play():
             return
         if row == "lyric":
-            r = self.lyric_form(f"New lyric at {max(0.0, t):.2f}s", "", "")
+            r = self.lyric_form(f"New lyric at {max(0.0, t):.2f}s", "", "", t=max(0.0, t))
             if r is None:
                 return
-            text, cens = r
+            text, cens, t = r
             self.push_tl()
             item = [round(max(0.0, t), 2), text.strip(), cens.strip()]
             self.lyrics.append(item)
@@ -189,11 +194,15 @@ class TimelineMixin:
             item = self.lyrics[hit[1]]
             while len(item) < 3:
                 item.append("")
-            r = self.lyric_form(f"Lyric at {item[0]:.2f}s", item[1], item[2], focus_cens=(row == "cens"))
+            r = self.lyric_form(
+                f"Lyric at {item[0]:.2f}s", item[1], item[2], focus_cens=(row == "cens"), t=item[0]
+            )
             if r is not None:
                 self.push_tl()
-                item[1], item[2] = r
+                item[1], item[2], item[0] = r
             self.lyrics_changed()
+            if item in self.lyrics:
+                self.lyr_sel = self.lyrics.index(item)
         else:
             e = self.events[hit[1]]
             before = copy.deepcopy(self.events)

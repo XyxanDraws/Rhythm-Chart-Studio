@@ -121,6 +121,88 @@ class ProjectMixin:
                     pass
         return out
 
+    def saved_projects(self):
+        """[(folder, song info, {inst: notes})] for every chart saved in the output folder."""
+        out = []
+        root = self.cfg["output_dir"]
+        if not os.path.isdir(root):
+            return out
+        for name in sorted(os.listdir(root)):
+            p = os.path.join(root, name, "project.json")
+            if not os.path.exists(p):
+                continue
+            try:
+                with open(p, "r", encoding="utf-8") as f:
+                    d = json.load(f)
+                notes = {int(k): v.get("notes", []) for k, v in d.get("charts", {}).items()}
+                out.append((os.path.join(root, name), d["song"], notes))
+            except (OSError, ValueError, KeyError):
+                pass
+        return out
+
+    def find_duplicate(self, name, charts=None, audio=None, source=None):
+        """A saved chart this import looks like: same source file, same notes, same song
+        file or the same name. Returns (song info, why) or None."""
+        def same_notes(a, b):
+            return all(
+                [[round(x, 3) for x in n[:3]] for n in a.get(i, [])] == [[round(x, 3) for x in n[:3]] for n in b.get(i, [])]
+                for i in (0, 1, 2)
+            )
+
+        key = (name or "").strip().lower()
+        for _, song, notes in self.saved_projects():
+            if source and song.get("imported_from") and os.path.normcase(song["imported_from"]) == os.path.normcase(source):
+                return song, "it was imported from the same file"
+            if charts is not None and any(notes.values()) and same_notes(notes, charts):
+                return song, "it has exactly the same notes"
+            if audio and song.get("audio_main") and os.path.normcase(song["audio_main"]) == os.path.normcase(audio):
+                return song, "it uses the same song file"
+            if key and song.get("name", "").strip().lower() == key:
+                return song, "it has the same name"
+        return None
+
+    def ok_to_import(self, name, **kw):
+        """Ask before importing something that's already in the song list."""
+        dup = self.find_duplicate(name, **kw)
+        if not dup:
+            return True
+        song, why = dup
+        return self.dialogs.yes_no(
+            "Already imported?",
+            f"This looks like song {int(song['id']):02d} - {song.get('name', '')}: {why}.\n\n"
+            "Import it anyway as another song?",
+        )
+
+    def delete_song(self, sid):
+        """Song menu Delete: delete the song's saved chart for good (after asking).
+        A new or imported song leaves the list; a game song goes back to the game's chart."""
+        info = self.infos.get(sid)
+        if not info:
+            return
+        folder = os.path.join(self.cfg["output_dir"], f"{sid:02d}_{slug(info['name'])}")
+        if not os.path.exists(os.path.join(folder, "project.json")):
+            self.say(f"'{info['name']}' has no saved chart to delete.")
+            return
+        custom = bool(info.get("new"))
+        what = (
+            "It will be removed from the song list."
+            if custom
+            else "Your edits are removed and it goes back to the game's own chart."
+        )
+        if not self.dialogs.yes_no(
+            "Delete chart",
+            f"Delete {sid:02d} - {info['name']}?\n\n{what}\n\nThis can't be undone.",
+        ):
+            return
+        try:
+            shutil.rmtree(folder)
+        except OSError as e:
+            self.dialogs.info("Delete chart", f"Couldn't delete it: {e}")
+            return
+        self.reload_code()
+        self.menu_sel = min(self.menu_sel, len(self.menu_items) + 2)
+        self.say(f"Deleted {info['name']}.")
+
     def is_bundled(self):
         return bool(config.bundled("sprites")) and self.cfg["sprites_dir"] == config.bundled("sprites")
 
@@ -384,6 +466,8 @@ class ProjectMixin:
         if not main:
             return
         self.cfg["last_import_dir"] = os.path.dirname(main)
+        if not self.ok_to_import(None, audio=main):
+            return
         name = d.ask_string(
             "New chart - step 2 of 3",
             "What's the song called?",
@@ -504,6 +588,11 @@ class ProjectMixin:
                 pass
             return
         song, charts, hard = data["song"], data["charts"], data.get("hard") or {}
+        source = os.path.abspath(path)
+        if not into_current and not self.ok_to_import(song.get("name"), charts=charts, source=source):
+            self.say("Import cancelled.")
+            return
+        song["imported_from"] = source
         # both mods need the .ogg
         ogg = self.find_audio(song.get("track2"), song.get("audio_guess_dirs", []))
         if not ogg or not ogg.lower().endswith(".ogg"):

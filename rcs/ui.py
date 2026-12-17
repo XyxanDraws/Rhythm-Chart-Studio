@@ -78,12 +78,32 @@ def insert_text(value, pos, txt):
     return value[:pos] + txt + value[pos:], pos + len(txt)
 
 
-def draw_text_box(app, rect, value, pos, color, caret_on=True):
-    """value in rect with a caret at pos, scrolled so the caret stays in view."""
+def _scroll_start(app, rect, value, pos):
+    """First character shown in a box, so the caret stays in view."""
     pos = len(value) if pos is None else max(0, min(pos, len(value)))
     start = 0
     while start < pos and app.font.size(value[start:pos])[0] > rect.w - 14:
         start += 1
+    return start
+
+
+def caret_at(app, rect, value, pos, mx):
+    """The caret position for a click at x = mx in a box drawn by draw_text_box."""
+    start = _scroll_start(app, rect, value, pos)
+    x = mx - (rect.x + 6)
+    best, best_d = start, abs(x)
+    for i in range(start + 1, len(value) + 1):
+        d = abs(app.font.size(value[start:i])[0] - x)
+        if d < best_d:
+            best, best_d = i, d
+    return best
+
+
+def draw_text_box(app, rect, value, pos, color, caret_on=True):
+    """value in rect with a caret at pos, scrolled so the caret stays in view.
+    The box is remembered so a click in it can move the caret (see caret_at)."""
+    start = _scroll_start(app, rect, value, pos)
+    pos = len(value) if pos is None else max(0, min(pos, len(value)))
     clip = app.screen.get_clip()
     app.screen.set_clip(rect.clip(clip) if clip else rect)
     app.text(rect.x + 6, rect.y + 3, value[start:], color)
@@ -91,14 +111,31 @@ def draw_text_box(app, rect, value, pos, color, caret_on=True):
         x = rect.x + 6 + app.font.size(value[start:pos])[0]
         pygame.draw.line(app.screen, color, (x, rect.y + 3), (x, rect.y + 3 + app.line_h() - 2), 2)
     app.screen.set_clip(clip)
+    if caret_on:
+        app.text_box_rect = pygame.Rect(rect)
+
+
+class KeyRepeat:
+    """Held keys repeat while typing (hold Backspace to delete a run of letters)."""
+
+    def __enter__(self):
+        self.old = pygame.key.get_repeat()
+        pygame.key.set_repeat(400, 35)
+
+    def __exit__(self, *a):
+        pygame.key.set_repeat(*self.old)
 
 
 class Field:
     """kind: text | number | int | choice | list. `suggest(values)` gives picks shown under a
     text field; `preview(values)` gives a Surface shown next to the form."""
 
-    def __init__(self, key, label, value="", kind="text", options=None, hint="", suggest=None):
+    def __init__(
+        self, key, label, value="", kind="text", options=None, hint="", suggest=None, kind_of=None, validate=None
+    ):
         self.key, self.label, self.kind, self.hint = key, label, kind, hint
+        self.kind_of = kind_of  # kind_of(values): the kind can follow another field (text or number)
+        self.validate = validate  # validate(value, values): "" if fine, else what's wrong
         self.options = list(options or [])
         self.value = str(value) if value is not None else ""
         self.suggest = suggest
@@ -237,12 +274,15 @@ class InAppDialogs:
         cur = next((i for i, f in enumerate(fields) if f.kind != "choice"), 0)
         err = ""
         pygame.key.start_text_input()
+        repeat = KeyRepeat()
+        repeat.__enter__()
         try:
             while True:
                 evs = self._events()
                 if evs is None:
                     return None
                 values = {f.key: f.value for f in fields}
+                self._sync_kinds(fields)
                 app.screen.blit(snap, (0, 0))
                 prev_surf = preview(values) if preview else None
                 w = 720 + (180 if prev_surf is not None else 0)
@@ -283,7 +323,7 @@ class InAppDialogs:
                         pygame.draw.rect(app.screen, FIELD_ON if i == cur else FIELD, rr)
                         pygame.draw.rect(app.screen, YELLOW if i == cur else EDGE, rr, 1)
                         draw_text_box(app, rr, f.value, f.pos if i == cur else None, WHITE, i == cur)
-                        hit.append((rr, ("focus", i)))
+                        hit.append((rr, ("focus", i, f.pos if i == cur else None)))
                     yy += lh + 10
                     for ln in hint_lines:
                         app.text(r.x + 20, yy, ln, DIM)
@@ -324,13 +364,16 @@ class InAppDialogs:
                     DIM,
                 )
                 for e in evs:
+                    self._sync_kinds(fields)
                     f = fields[cur]
                     if e.type == pygame.TEXTINPUT and f.kind != "choice":
                         txt = e.text
                         if f.kind == "int":
                             txt = "".join(c for c in txt if c.isdigit() or (c == "-" and "-" not in f.value))
                         elif f.kind == "number":
-                            txt = "".join(c for c in txt if c.isdigit() or c in ".-")
+                            txt = "".join(
+                                c for c in txt if c.isdigit() or (c == "." and "." not in f.value) or (c == "-" and "-" not in f.value)
+                            )
                         f.value, f.pos = insert_text(f.value, f.pos, txt)
                         err = ""
                     elif e.type == pygame.KEYDOWN:
@@ -347,6 +390,8 @@ class InAppDialogs:
                             cur = (cur - 1) % len(fields)
                         elif k == pygame.K_v and (e.mod & pygame.KMOD_CTRL) and f.kind != "choice":
                             paste = clipboard_text().replace("\r", "").split("\n")[0]
+                            if f.kind in ("int", "number"):
+                                paste = "".join(c for c in paste if c.isdigit() or c in ".-")
                             f.value, f.pos = insert_text(f.value, f.pos, paste)
                         elif f.kind != "choice" and edit_key(f.value, f.pos, e) is not None:
                             f.value, f.pos = edit_key(f.value, f.pos, e)
@@ -368,6 +413,8 @@ class InAppDialogs:
                                     fields[act[1]].value = act[2]
                                 elif act[0] == "focus":
                                     cur = act[1]
+                                    fl = fields[cur]
+                                    fl.pos = caret_at(app, rr, fl.value, act[2], e.pos[0])
                                 elif act[0] == "pick":
                                     fields[act[1]].value = act[2]
                                     fields[act[1]].pos = None
@@ -380,11 +427,32 @@ class InAppDialogs:
                                 fields[act[1]].scroll -= e.y
                 self._tick()
         finally:
+            repeat.__exit__()
             pygame.key.stop_text_input()
 
     @staticmethod
-    def _check(fields):
+    def _sync_kinds(fields):
+        """Fields whose kind follows another one (an event value: text for a sprite,
+        a number for shake and speed)."""
+        values = {f.key: f.value for f in fields}
         for f in fields:
+            if f.kind_of:
+                kind = f.kind_of(values)
+                if kind != f.kind and kind in ("number", "int"):
+                    try:
+                        float(f.value)
+                    except ValueError:
+                        f.value, f.pos = "", None  # a sprite name can't stay in a number box
+                f.kind = kind
+
+    @staticmethod
+    def _check(fields):
+        values = {f.key: f.value for f in fields}
+        for f in fields:
+            if f.validate:
+                msg = f.validate(f.value, values)
+                if msg:
+                    return msg
             if f.kind == "int":
                 try:
                     int(f.value)

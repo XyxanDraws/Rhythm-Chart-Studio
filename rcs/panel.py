@@ -1,6 +1,7 @@
 """Side panel: song info, tabs, lyrics and events lists, ranks."""
 
 import os
+import re
 
 import pygame
 
@@ -21,6 +22,30 @@ from .constants import (
 )
 from .ui import Field, draw_text_box
 from .util import fmt_num
+
+
+def fmt_time(t):
+    return f"{max(0.0, float(t)):.2f}"
+
+
+def time_problem(v):
+    """"" if v is a time in seconds, else what's wrong."""
+    try:
+        if float(v) < 0:
+            return "The time can't be below 0"
+    except ValueError:
+        return "The time needs a number of seconds (like 12.5)"
+    return ""
+
+
+def lyric_problem(v):
+    """"" if a lyric's [N:WORD] squeezes are written right, else what's wrong."""
+    if v.count("[") != v.count("]"):
+        return "A [ needs its ] (like [3:SMIL])"
+    for m in re.finditer(r"\[([^\]]*)\]", v):
+        if not re.fullmatch(r"\d+:[^:\[\]]+", m.group(1)):
+            return f"[{m.group(1)}] should be a number, a colon and a word, like [3:SMIL]"
+    return ""
 
 
 class PanelMixin:
@@ -140,29 +165,39 @@ class PanelMixin:
             c.dirty = True
         self.update_caption()
 
-    def lyric_form(self, title, text, cens, focus_cens=False):
-        """Lyric + censored lyric in one in-window box. Returns (text, cens) or None."""
+    def lyric_form(self, title, text, cens, focus_cens=False, t=None):
+        """Lyric + censored lyric (and its time, if t is given) in one in-window box.
+        Returns (text, cens), or (text, cens, t) when t was given; None if cancelled."""
         fields = [
             Field(
                 "text",
                 "Lyric (put - between syllables, e.g. fol-low)",
                 text,
                 hint="Leave empty for a blank line that clears the lyrics.",
+                validate=lambda v, _: lyric_problem(v),
             ),
             Field(
                 "cens",
                 "Censored version (what Ralsei sings instead, optional)",
                 cens,
                 hint="[3:SMIL] squeezes a word into 3 letters. Leave empty if he sings it as written.",
+                validate=lambda v, _: lyric_problem(v),
             ),
         ]
         if focus_cens:
             fields.reverse()
+        if t is not None:
+            fields.append(
+                Field("t", "Time (seconds)", fmt_time(t), kind="number", validate=lambda v, _: time_problem(v))
+            )
         r = self.dialogs.form(title, fields)
         if r is None:
             return None
         text = (r.get("text") or "").strip()
-        return text, ((r.get("cens") or "").strip() if text else "")
+        out = (text, (r.get("cens") or "").strip() if text else "")
+        if t is not None:
+            out += (round(float(r["t"]), 2),)
+        return out
 
     def sprite_choices(self, who):
         """Sprite folder names for a performer, for the event value list."""
@@ -193,6 +228,31 @@ class PanelMixin:
             spr = evmod.resolve_sprite(v.get("value", "")) if v.get("prop") in sprite_props else None
             return self.sprites.get(spr, 0, scale=2) if spr and self.sprites.has(spr) else None
 
+        def kind_of(v):
+            return "text" if v.get("prop") in sprite_props else "number"
+
+        def check_value(val, v):
+            val = val.strip()
+            if v.get("prop") not in sprite_props:
+                try:
+                    float(val)
+                except ValueError:
+                    return f"{v.get('prop')} needs a number (like 1, 0.5 or 10)"
+                return ""
+            if not val:
+                return "Pick a sprite from the list"
+            if not re.fullmatch(r"[A-Za-z0-9_]+", val):
+                return "A sprite name only has letters, numbers and _"
+            if val.isdigit() and not evmod.resolve_sprite(val):
+                return f"Sprite number {val} isn't known (see sprite_ids.json in the README)"
+            names = self.sprite_choices(v.get("who"))
+            if names and not val.isdigit():
+                full = val if val.startswith("spr_") else None
+                hits = [n for n in names if val.lower() in n.lower()]
+                if full not in names and not hits and not self.sprites.has(val):
+                    return f"No sprite called {val}"
+            return ""
+
         fields = [
             Field("who", "Who", e["who"], kind="choice", options=list(evmod.PERFORMERS)),
             Field(
@@ -206,10 +266,13 @@ class PanelMixin:
             ),
             Field(
                 "value",
-                "Value: a sprite name (pick from the list) or a number",
+                "Value: a sprite name for poses, a number for shake and speed",
                 str(e["value"]),
                 suggest=suggest,
+                kind_of=kind_of,
+                validate=check_value,
             ),
+            Field("t", "Time (seconds)", fmt_time(e["t"]), kind="number", validate=lambda v, _: time_problem(v)),
         ]
         r = self.dialogs.form(f"Event at {e['t']:.2f}s", fields, preview=preview)
         if r is None:
@@ -222,6 +285,8 @@ class PanelMixin:
                 "sprite_index, mid, idle, shakeamt, animspeed or image_speed.",
             )
             return False
+        if prop not in sprite_props:
+            val = fmt_num(float(val))
         if (
             prop in sprite_props
             and val
@@ -234,6 +299,8 @@ class PanelMixin:
                 hits = exact
             if len(hits) == 1:
                 val = hits[0]
+        if "t" in r:
+            e["t"] = round(float(r["t"]), 2)
         e["who"], e["prop"], e["value"] = who, prop, val
         if (
             prop in sprite_props

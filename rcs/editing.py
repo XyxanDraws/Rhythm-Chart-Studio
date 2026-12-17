@@ -241,6 +241,12 @@ class EditingMixin:
         s = self.typestring
         t = self.typetime
         if self.typecon in (3, 4):
+            from .panel import lyric_problem
+
+            problem = lyric_problem(s)
+            if problem:
+                self.say(problem)  # keep typing until it's fixed (Esc cancels)
+                return
             if 0 <= self.lyr_sel < len(self.lyrics):
                 item = self.lyrics[self.lyr_sel]
                 while len(item) < 3:

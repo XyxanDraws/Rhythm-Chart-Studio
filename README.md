@@ -25,6 +25,7 @@ From v1.4.1 on, it updates itself: when a new release is out, the song menu asks
 and restarts into the new version. U on the song menu turns the check off.
 
 ### WARNING!
+
 If you download ***`v1.4.1`*** - which does have the automatic updater - it will say that a **TEMPORARY**
 file cannot be found, it's a minor bug that has been patched and it will still update to the
 newest Github release!
@@ -79,7 +80,8 @@ Put the chart folder where the mod wants it and copy the `mus` stuff into the ga
 Files with nothing in them (no lyrics, no drums...) just aren't written.
 
 To edit an existing mod chart use "+ Open a mod chart folder". ERS only needs the `_info` file
-and the .ogg.
+and the .ogg. If that chart (or song file) is already in your list, it asks before importing a
+second copy.
 
 ERS events use sprite numbers. If you want them previewed, add a `sprite_ids.json` next to the
 exe: `{"1814": "spr_ralsei_sing_clap"}`.
@@ -116,6 +118,7 @@ exe: `{"1814": "spr_ralsei_sing_clap"}`.
 | F11 | fullscreen |
 | Esc | song menu (on the menu: quit) |
 | M (on the menu) | file select music on / off |
+| Del (on the menu) | delete a chart (asks first, can't be undone) |
 
 ## Bugs
 

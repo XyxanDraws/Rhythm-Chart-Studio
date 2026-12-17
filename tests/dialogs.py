@@ -63,17 +63,30 @@ post(
     K(pg.K_RIGHT),
     K(pg.K_RIGHT),
     K(pg.K_DOWN),
-    K(pg.K_RIGHT),
+    *[K(pg.K_RIGHT)] * 3,
     K(pg.K_DOWN),
     *[K(pg.K_BACKSPACE)] * 30,
-    T("6"),
+    T("6a"),
     K(pg.K_RETURN),
 )
 check(
     (app.ask_event(e), e["who"], e["prop"], e["value"]),
-    (True, "ralsei", "idle", "6"),
-    "event box: who, what, value",
+    (True, "ralsei", "shakeamt", "6"),
+    "event box: who, what, a number for shakeamt (letters can't be typed)",
 )
+e = {"t": 5.0, "who": "kris", "prop": "sprite_index", "value": "spr_kris_guitar_ready", "extra": ["true"]}
+post(K(pg.K_DOWN), *[K(pg.K_BACKSPACE)] * 10, T("7.5"), K(pg.K_RETURN))
+check((app.ask_event(e), e["t"], e["value"]), (True, 7.5, "spr_kris_guitar_ready"), "event time can be typed")
+e = {"t": 5.0, "who": "kris", "prop": "sprite_index", "value": "spr_kris_guitar_ready", "extra": ["true"]}
+post(*[K(pg.K_BACKSPACE)] * 30, T("bad name!"), K(pg.K_RETURN), K(pg.K_ESCAPE))
+check(app.ask_event(e), False, "a sprite name with symbols is refused")
+post(T("[3SMIL]"), K(pg.K_RETURN), *[K(pg.K_BACKSPACE)] * 10, T("[3:SMIL]-ing"), K(pg.K_RETURN))
+check(app.lyric_form("L", "", ""), ("[3:SMIL]-ing", ""), "a broken [3:WORD] is refused until fixed")
+post(T("hi"), K(pg.K_TAB), K(pg.K_TAB), *[K(pg.K_BACKSPACE)] * 8, T("12.25"), K(pg.K_RETURN))
+check(app.lyric_form("L", "", "", t=3.0), ("hi", "", 12.25), "lyric time can be typed")
+r = pg.Rect(100, 100, 300, 20)
+x = r.x + 6 + app.font.size("hello")[0]
+check(A.caret_at(app, r, "hello world", None, x), 5, "clicking in a text box puts the caret there")
 d = os.path.join(work, "songs", "sub")
 os.makedirs(d)
 open(os.path.join(work, "songs", "a.ogg"), "w").close()

@@ -25,7 +25,7 @@ from .constants import (
 )
 from .sprites import Sprites
 from .timing import round_to_beat
-from .ui import InAppDialogs, draw_text_box, edit_key, insert_text
+from .ui import InAppDialogs, caret_at, draw_text_box, edit_key, insert_text
 from .updater import Updater
 from .util import merge
 from .version import VERSION
@@ -253,6 +253,8 @@ class App(ProjectMixin, EditingMixin, PlaytestMixin, StageMixin, TimelineMixin, 
                         pass
                     self.let_sfx_play("snd_select", at_least=0.27)
                     self.open_song(self.menu_items[self.menu_sel])
+            elif k == pygame.K_DELETE and self.menu_sel < len(self.menu_items):
+                self.delete_song(self.menu_items[self.menu_sel])
             elif k == pygame.K_F2:
                 self.setup_folders()
                 self._menu_music_failed = False
@@ -481,10 +483,20 @@ class App(ProjectMixin, EditingMixin, PlaytestMixin, StageMixin, TimelineMixin, 
                 step = beat * (2 if shift else 0.5)
                 self.seek(self.trackpos + e.y * step)
 
+        elif e.type == pygame.MOUSEBUTTONDOWN and e.button == 1 and self.typecon and self.click_in_text_box(e.pos):
+            return
         elif e.type == pygame.MOUSEBUTTONDOWN and e.button in (1, 3):
             self.mouse_down(e.pos, e.button)
         elif e.type == pygame.MOUSEBUTTONUP and e.button in (1, 3):
             self.mouse_up(e.pos, e.button)
+
+    def click_in_text_box(self, pos):
+        """A click inside the box being typed in moves the caret there."""
+        r = getattr(self, "text_box_rect", None)
+        if r is None or not r.collidepoint(pos):
+            return False
+        self.typepos = caret_at(self, r, self.typestring, self.typepos, pos[0])
+        return True
 
     def update(self, dt):
         self._dt = dt
@@ -662,7 +674,7 @@ class App(ProjectMixin, EditingMixin, PlaytestMixin, StageMixin, TimelineMixin, 
                         pygame.draw.rect(page, col, (cx + dx - 6, cy - 18, 12, 14))
                 self.text(cx + dx, cy, label, col, "center")
             hint = [
-                "Up/Down: Song   Left/Right: Who   Z/Enter: Open",
+                "Up/Down: Song   Left/Right: Who   Z/Enter: Open   Del: Delete",
                 ("F2: Game folder" if self.is_bundled() else "F2: Set folders")
                 + "   M: Music   U: Updates "
                 + ("on" if self.cfg.get("check_updates", True) else "off")
@@ -1044,6 +1056,9 @@ class App(ProjectMixin, EditingMixin, PlaytestMixin, StageMixin, TimelineMixin, 
                     self.handle_menu_event(e)
                 else:
                     self.handle_editor_event(e)
+            want = (500, 35) if self.typecon else (0, 0)
+            if pygame.key.get_repeat() != want:
+                pygame.key.set_repeat(*want)  # hold Backspace while typing
             self.update_check()
             if self.quitting:
                 running = False
